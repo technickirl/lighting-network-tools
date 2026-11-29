@@ -70,7 +70,14 @@ type PollReply struct {
 	BindIndex int
 	ShortName string
 	LongName  string
-	RDM       bool // Status1 bit 1: the node can do RDM
+	Report    string // NodeReport: the node's own status text
+	RDM       bool   // Status1 bit 1: the node can do RDM
+	Firmware  uint16 // VersInfoH, VersInfoL: 0x0209 on a LumiNode on v2.9.1
+	OEM       uint16 // the product code the maker registered with Artistic Licence
+	ESTA      uint16 // the maker's ESTA manufacturer ID (Manufacturer names it)
+	MAC       string // "aa:bb:cc:dd:ee:ff", or "" when the node sends none
+	Style     byte   // 0 a node, 1 a controller (console), 2 a media server, ...
+	DHCP      bool   // Status2 bit 1: the node's address came from DHCP
 	Ports     []PollPort
 }
 
@@ -95,11 +102,22 @@ func ParsePollReply(b []byte) (PollReply, error) {
 		IP:        net.IPv4(b[10], b[11], b[12], b[13]),
 		ShortName: cstr(b[26:44]),
 		LongName:  cstr(b[44:108]),
+		Report:    cstr(b[108:172]),
 		RDM:       b[23]&0x02 != 0,
+		Firmware:  uint16(b[16])<<8 | uint16(b[17]),
+		OEM:       uint16(b[20])<<8 | uint16(b[21]),
+		ESTA:      uint16(b[25])<<8 | uint16(b[24]), // EstaManLo comes first
+		Style:     b[200],
 		BindIndex: 1,
+	}
+	if mac := b[201:207]; !bytes.Equal(mac, make([]byte, 6)) {
+		r.MAC = net.HardwareAddr(mac).String()
 	}
 	if len(b) > 211 && b[211] != 0 {
 		r.BindIndex = int(b[211])
+	}
+	if len(b) > 212 {
+		r.DHCP = b[212]&0x02 != 0
 	}
 	n := int(b[173])
 	if n > 4 {
@@ -116,6 +134,60 @@ func ParsePollReply(b []byte) (PollReply, error) {
 		})
 	}
 	return r, nil
+}
+
+// PollReplyPacket builds an ArtPollReply (used by the fakes). Every port in one
+// reply shares the Net and Sub-Net of the first, as in a real one.
+func PollReplyPacket(r PollReply) []byte {
+	b := make([]byte, 239)
+	copy(b, header)
+	binary.LittleEndian.PutUint16(b[8:], OpPollReply)
+	copy(b[10:14], r.IP.To4())
+	binary.LittleEndian.PutUint16(b[14:], Port)
+	b[16], b[17] = byte(r.Firmware>>8), byte(r.Firmware)
+	b[20], b[21] = byte(r.OEM>>8), byte(r.OEM)
+	if r.RDM {
+		b[23] |= 0x02
+	}
+	b[24], b[25] = byte(r.ESTA), byte(r.ESTA>>8)
+	copy(b[26:43], r.ShortName)
+	copy(b[44:107], r.LongName)
+	copy(b[108:171], r.Report)
+	ports := r.Ports
+	if len(ports) > 4 {
+		ports = ports[:4]
+	}
+	if len(ports) > 0 {
+		b[18] = ports[0].Address.net()
+		b[19] = byte(ports[0].Address>>4) & 0x0F
+	}
+	b[173] = byte(len(ports))
+	for i, p := range ports {
+		if p.Output {
+			b[174+i] |= 0x80
+		}
+		if p.Input {
+			b[174+i] |= 0x40
+		}
+		if p.Sending {
+			b[182+i] |= 0x80
+		}
+		if p.SACN {
+			b[182+i] |= 0x01
+		}
+		b[190+i] = byte(p.Address) & 0x0F
+	}
+	b[200] = r.Style
+	if mac, err := net.ParseMAC(r.MAC); err == nil && len(mac) == 6 {
+		copy(b[201:207], mac)
+	}
+	copy(b[207:211], r.IP.To4())
+	b[211] = byte(max(r.BindIndex, 1))
+	b[212] = 0x08 // 15-bit port-addresses
+	if r.DHCP {
+		b[212] |= 0x06
+	}
+	return b
 }
 
 func cstr(b []byte) string {

@@ -3,6 +3,8 @@ package artnet
 import (
 	"encoding/hex"
 	"errors"
+	"net"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +47,63 @@ func TestRealPollReply(t *testing.T) {
 	p := r.Ports[0]
 	if !p.Output || p.Input || p.Address != 1 || !p.Sending || !p.SACN {
 		t.Errorf("port %+v", p)
+	}
+	if r.ESTA != Luminex || Manufacturer(r.ESTA) != "Luminex" || r.Firmware != 0x0209 || r.OEM != 0x29DB || r.Style != 0 || r.DHCP {
+		t.Errorf("maker %04X firmware %04X oem %04X style %d dhcp %v", r.ESTA, r.Firmware, r.OEM, r.Style, r.DHCP)
+	}
+	if r.MAC != "d0:69:9e:a4:03:19" || r.Report != "#0001 [0] Device is unlocked" {
+		t.Errorf("mac %q report %q", r.MAC, r.Report)
+	}
+}
+
+func TestPollReplyPacketRoundTrip(t *testing.T) {
+	want := PollReply{IP: net.IPv4(10, 1, 2, 3).To4(), BindIndex: 2, ShortName: "Node A", LongName: "Fake 8 port node",
+		Report: "#0001 [12] OK", RDM: true, Firmware: 0x0105, OEM: 0x1234, ESTA: 0x4D41, MAC: "02:00:00:00:00:01",
+		DHCP: true, Ports: []PollPort{
+			{Output: true, Address: 0x0123, Sending: true}, {Output: true, Address: 0x0124, SACN: true}, {Input: true, Address: 0x0125}}}
+	got, err := ParsePollReply(PollReplyPacket(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.IP = got.IP.To4()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if Manufacturer(0x4D41) != "MA Lighting" || Manufacturer(0x1111) != "ESTA 1111h" || Manufacturer(0) != "" {
+		t.Error("Manufacturer names")
+	}
+	if b := PollReplyPacket(PollReply{IP: net.IPv4(10, 0, 0, 1)}); len(b) != 239 {
+		t.Errorf("ArtPollReply is %d bytes, Art-Net 4 says 239", len(b))
+	}
+	if r, _ := ParsePollReply(PollReplyPacket(PollReply{IP: net.IPv4(10, 0, 0, 1)})); r.MAC != "" {
+		t.Errorf("a node sending no MAC has %q", r.MAC)
+	}
+}
+
+func TestDiscoverCollectsEveryReply(t *testing.T) {
+	c, f := fakePair(t, nil)
+	f.Lock()
+	f.Poll = []PollReply{
+		{BindIndex: 1, ShortName: "Fake node", ESTA: 0x656C, MAC: "02:00:00:00:00:02", Ports: []PollPort{{Output: true, Address: 1}}},
+		{BindIndex: 2, ShortName: "Fake node", ESTA: 0x656C, MAC: "02:00:00:00:00:02", Ports: []PollPort{{Output: true, Address: 2}}},
+	}
+	f.Unlock()
+	got, err := c.Discover([]string{"127.0.0.1"}, 300*time.Millisecond)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Discover = %+v, %v", got, err)
+	}
+	if got[0].IP.String() != "127.0.0.1" || got[1].Ports[0].Address != 2 || Manufacturer(got[0].ESTA) != "ELC" {
+		t.Errorf("%+v", got)
+	}
+	// Nothing to send to is an error, not an empty list.
+	if _, err := c.Discover(nil, 10*time.Millisecond); err == nil {
+		t.Error("Discover with no address did not fail")
+	}
+	// It is a read: it still goes out under DRY_RUN.
+	luminex.DryRun = true
+	defer func() { luminex.DryRun = false }()
+	if got, err := c.Discover([]string{"127.0.0.1"}, 300*time.Millisecond); err != nil || len(got) != 2 {
+		t.Errorf("under DRY_RUN: %d replies, %v", len(got), err)
 	}
 }
 
