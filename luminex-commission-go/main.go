@@ -23,7 +23,6 @@ import (
 	"github.com/technickirl/lighting-network-tools/internal/nodeconfig"
 	"github.com/technickirl/lighting-network-tools/internal/sacn"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +31,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 )
 
 // version is the release this build belongs to. Builds from a v* tag set it
@@ -62,7 +62,7 @@ const configurePath = "/configure/"
 // The sACN view is a tab of the device list's page; its API is /api/sacn.
 func newMux(opts commission.Options) *http.ServeMux {
 	mux := http.NewServeMux()
-	opts.Version, opts.Title, opts.ConfigureURL = version, "Luminex Commission", configurePath
+	opts.Version, opts.Title, opts.ConfigureURL = version, appTitle, configurePath
 	commission.Mount(mux, opts)
 	nodeconfig.Mount(mux, nodeconfig.Options{Locked: commission.Locked, Serial: commission.SerialAt, Version: version})
 	sacn.Mount(mux)
@@ -134,11 +134,48 @@ func startLAN(lan *luminex.LANAccess, out io.Writer) {
 	fmt.Fprintln(out)
 }
 
+// alreadyRunning is a launch that found a copy of this tool already on port:
+// it says so, opens that copy's page unless --no-open, and returns the exit
+// code. A copy in the other mode (DRY RUN against LIVE) is not opened: whoever
+// started this one asked for the other mode, and would get the wrong one.
+func alreadyRunning(r running, port int, noOpen bool) int {
+	url := fmt.Sprintf("http://localhost:%d", port)
+	mode := func(dry bool) string {
+		if dry {
+			return "DRY RUN"
+		}
+		return "LIVE"
+	}
+	code := 0
+	fmt.Println()
+	if r.DryRun != luminex.DryRun {
+		fmt.Printf("  Luminex Commission v%s is already running at %s in %s mode.\n", r.Version, url, mode(r.DryRun))
+		fmt.Printf("  Quit it first to start in %s mode.\n", mode(luminex.DryRun))
+		code = 1
+	} else {
+		fmt.Printf("  Luminex Commission is already running at %s\n", url)
+		if r.Version != version {
+			fmt.Printf("  That copy is v%s and this is v%s: quit it first to use this one.\n", r.Version, version)
+		}
+		if !noOpen {
+			openBrowser(url)
+		}
+	}
+	fmt.Println()
+	if runtime.GOOS == "windows" && !noOpen {
+		// Double-clicked, the console window closes as soon as this returns.
+		time.Sleep(5 * time.Second)
+	}
+	return code
+}
+
 func main() {
 	noOpen := false
 	port := 3800
+	explicitPort := false // --port or PORT: then a busy port is never asked who holds it
 	if p := os.Getenv("PORT"); p != "" {
 		port, _ = strconv.Atoi(p)
+		explicitPort = true
 	}
 	args := os.Args[1:]
 	for i := 0; i < len(args); i++ {
@@ -156,6 +193,7 @@ func main() {
 		case "--port":
 			if i+1 < len(args) {
 				port, _ = strconv.Atoi(args[i+1])
+				explicitPort = true
 				i++
 			}
 		}
@@ -164,31 +202,32 @@ func main() {
 		port = 3800
 	}
 
+	// The port comes before the log file: a second launch of the Mac app must
+	// not move the running copy's log aside (logToFile keeps one run before).
+	asked := port
+	ln, port, other, err := listen(port, !explicitPort)
+	if other != nil {
+		os.Exit(alreadyRunning(*other, port, noOpen))
+	}
+
 	// Started as the Mac app there is no terminal: the log goes to a file and a
 	// menu bar icon stands in for the window (app_darwin.go).
 	app, logPath := inAppBundle(), ""
 	if app {
-		var err error
-		if logPath, err = logToFile(); err != nil {
-			luminex.Warnf("no log file: %v", err)
+		var lerr error
+		if logPath, lerr = logToFile(); lerr != nil {
+			luminex.Warnf("no log file: %v", lerr)
 		}
-	}
-
-	mux := newMux(commission.Options{})
-
-	var ln net.Listener
-	var err error
-	for attempt := 0; attempt < 10; attempt++ {
-		if ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
-			break
+		if err == nil && port != asked {
+			luminex.Warnf("port %d busy, listening on %d", asked, port)
 		}
-		luminex.Warnf("port %d busy, trying %d", port, port+1)
-		port++
 	}
 	if err != nil {
 		luminex.Errorf("cannot start server: %v", err)
 		os.Exit(1)
 	}
+
+	mux := newMux(commission.Options{})
 	url := fmt.Sprintf("http://localhost:%d", port)
 	mode := "LIVE — changes are real"
 	if luminex.DryRun {

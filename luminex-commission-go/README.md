@@ -300,6 +300,15 @@ DRY_RUN=1 ./dist/LuminexCommission-<version>-macos-arm64.command     # safe
 go run .                                                             # from source (Go 1.25+)
 ```
 
+**One copy at a time.** Started while a copy is already running (a Pi's service, or the Terminal window or menu bar
+copy still up after the browser tab was closed), it prints `Luminex Commission is already running at
+http://localhost:3800`, opens that page (unless `--no-open`) and exits, instead of starting a second copy on 3801: two
+copies would both scan and run jobs, and only one can hold UDP 6454 for RDM. It asks the busy port's `/api/state`, so
+it also finds a copy of an older version (and says when the versions differ). A copy in the other mode (`DRY_RUN=1`
+against live) is not opened: it says so and exits with 1, so quit that one first. If something else holds 3800 it
+moves on to 3801 and up as before. `--port N` or `PORT=N` skips the check and keeps the old walk to the next free
+port. On Windows the message stays up for 5 s before the console window closes.
+
 Options: `--no-open`, `--port N`, `PORT=N`, `--no-lan` (other devices off at start), `--save-pin NNNNNN` (save the PIN and exit), `MDNS_BACKEND=mdns|dns-sd`,
 `DEVICE_PORT=N`, `DEVICE_ARTNET_PORT=N` and `ARTNET_LISTEN_PORT=N` (testing only). RDM
 needs UDP 6454: close any other Art-Net software on the laptop, or the RDM views fall back
