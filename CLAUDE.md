@@ -50,6 +50,11 @@ DEVICE_PORT=8080 go run ./luminex-commission-go
 # to those universes outputs them: never on a network with real fixtures.
 go run ./cmd/fakesacn
 
+# Made-up Art-Net nodes from other makers, answering ArtPoll on 127.0.0.1:6455,
+# for the device list's Other Art-Net nodes section
+go run ./cmd/fakeartnet
+DEVICE_ARTNET_PORT=6455 go run ./luminex-commission-go
+
 # One fake LumiNode on :8081 with the process-block/IO API, and fake RDM fixtures
 # over Art-Net on UDP 6455 (the app holds 6454)
 go run ./cmd/fakenode

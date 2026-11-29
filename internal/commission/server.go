@@ -8,6 +8,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"github.com/technickirl/lighting-network-tools/internal/artnet"
 	"github.com/technickirl/lighting-network-tools/internal/luminex"
 	"io"
 	"io/fs"
@@ -26,9 +27,10 @@ type Options struct {
 	Title        string // shown instead of the page's default title; empty keeps it
 	ConfigureURL string // where the node configure page is mounted; empty means this tool has none
 
-	// For tests: stand-ins for the network scan and the machine's adapters.
+	// For tests: stand-ins for the network scan, the machine's adapters and the ArtPoll.
 	Scan         func(time.Duration) ([]luminex.Device, error)
 	Reachability func(ip string, prefix int) luminex.Reach
+	ArtPoll      func(time.Duration) ([]artnet.PollReply, error)
 }
 
 var options Options
@@ -51,6 +53,7 @@ type State struct {
 	readingTopology bool
 	settings        *SettingsRun      // the latest name / LED / identify run (settings.go)
 	routes          map[string]string // device id -> IPv6 route, for devices sharing an address (shared.go)
+	artnet          ArtnetScan        // other makers' Art-Net nodes (artnet.go)
 }
 
 var state = &State{unticked: map[string]bool{}}
@@ -80,6 +83,7 @@ type Snapshot struct {
 	ReadingTopo  bool                `json:"readingTopology"`
 	Settings     *SettingsSnapshot   `json:"settings"`
 	OwnClashes   []OwnClash          `json:"ownClashes"` // devices on this computer's own address
+	Artnet       ArtnetScan          `json:"artnet"`
 }
 
 func snapshot() []byte {
@@ -91,6 +95,7 @@ func snapshot() []byte {
 		LinkLost: luminex.LostInterfaces(state.goodIfaces, ifaces), Gen2Verified: kinds["gen2"].verified}
 	job, settings := state.job, state.settings
 	s.Topology, s.ReadingTopo = state.topology, state.readingTopology
+	s.Artnet = state.artnet // Nodes is replaced whole by each poll, never changed in place
 	s.Unticked = make([]string, 0, len(state.unticked))
 	for id := range state.unticked {
 		s.Unticked = append(s.Unticked, id)
@@ -106,6 +111,9 @@ func snapshot() []byte {
 	}
 	if s.Devices == nil {
 		s.Devices = []luminex.Device{}
+	}
+	if s.Artnet.Nodes == nil {
+		s.Artnet.Nodes = []ArtnetNode{}
 	}
 	if s.Interfaces == nil {
 		s.Interfaces = []luminex.Iface{}
@@ -209,12 +217,15 @@ func doScan() {
 	if anyReachable {
 		state.goodIfaces = localIfaces() // a known-good picture of this computer's network
 	}
-	job := state.job
+	job, pollToo := state.job, state.artnet.Asked
 	state.mu.Unlock()
 	if job != nil && !job.snapshot().Done {
 		job.onScan(found)
 	}
 	notify()
+	if pollToo { // only once the operator has asked: the poll holds the Art-Net port (artnet.go)
+		go pollArtnet()
+	}
 	readTopology() // after every scan, so the numbering knows the cabling
 }
 
@@ -654,6 +665,9 @@ func Mount(mux *http.ServeMux, opts Options) {
 	if opts.Reachability != nil {
 		reachability = opts.Reachability
 	}
+	if opts.ArtPoll != nil {
+		artPoll = opts.ArtPoll
+	}
 	static, _ := fs.Sub(publicFS, "public")
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -670,6 +684,7 @@ func Mount(mux *http.ServeMux, opts Options) {
 		writeJSON(w, 202, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/settings", handleSettings)
+	mux.HandleFunc("POST /api/artnet/poll", handleArtPoll)
 	mux.HandleFunc("POST /api/groups/read", handleGroupsRead)
 	mux.HandleFunc("GET /api/groups/profiles", handleProfilesList)
 	mux.HandleFunc("POST /api/groups/profiles/save", handleProfilesSave)

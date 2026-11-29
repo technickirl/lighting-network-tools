@@ -18,6 +18,10 @@ Some entries name this tool's predecessors: the separate Reset tool, IP Setup an
   devices in June 2026).
 - A LumiNode factory reset by the Go builds.
 - A password set on any real device: the shared password flow has only run on fakes.
+- Other Art-Net nodes (broadcast ArtPoll, 29 Nov 2026): fakes only. A LumiNode answered a
+  unicast ArtPoll on 12 Nov 2026 (its reply is in `internal/artnet`'s tests); no other
+  maker's node has been polled yet, so their replies' fields (firmware, MAC, status) are
+  as the Art-Net 4 spec says, not as seen.
   RDM reads through the pages were used live on 12 Nov 2026 (see Device facts).
 - The RDM tab's READDRESS… batch action (17 Nov 2026): fakes only. Its factory reset with KEEP ADDRESS worked on real
   fixtures (Nick, 1.7.0, 17 Nov 2026).

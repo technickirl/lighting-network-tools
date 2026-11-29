@@ -29,6 +29,7 @@ const els = {
   confirmGen2Note: $('confirmGen2Note'), btnConfirmCancel: $('btnConfirmCancel'), btnConfirmGo: $('btnConfirmGo'),
   passwordModal: $('passwordModal'), passwordList: $('passwordList'), pwUser: $('pwUser'), pwPass: $('pwPass'), pwAll: $('pwAll'),
   btnPwSkip: $('btnPwSkip'), btnPwGo: $('btnPwGo'),
+  artnetView: $('artnetView'), btnArtPoll: $('btnArtPoll'), artnetStatus: $('artnetStatus'), artnetArea: $('artnetArea'),
   btnTopo: $('btnTopo'), comboNote: $('comboNote'), maskSelect: $('maskSelect'), maskNote: $('maskNote'),
   prefixA: $('prefixA'), prefixB: $('prefixB'), prefixPreset: $('prefixPreset'), prefixNote: $('prefixNote'), addrForm: $('addrForm'),
 };
@@ -422,6 +423,7 @@ function renderView() {
   viewEls.node.classList.toggle('hidden', v !== 'node');
   if (typeof renderNode === 'function') renderNode();
   viewEls.address.classList.toggle('hidden', v !== 'address');
+  els.artnetView.classList.toggle('hidden', v !== 'address' && v !== 'configure');
   viewEls.groups.classList.toggle('hidden', v !== 'groups');
   viewEls.fixtures.classList.toggle('hidden', v !== 'fixtures');
   if (v === 'fixtures' && typeof renderFixtures === 'function') renderFixtures();
@@ -500,6 +502,7 @@ function render() {
   renderScheme();
   renderBanner();
   renderDevices();
+  renderArtnet();
   renderConfigureList();
   renderButtons();
   renderHistory();
@@ -654,6 +657,38 @@ function renderDevices() {
   setupDrag();
 }
 
+// Nodes from any maker that answered an ArtPoll. Read-only: the page offers nothing to change on them.
+// Luminex devices also answer; those already in the list above are counted, not repeated.
+function renderArtnet() {
+  const a = state.artnet, others = a.nodes.filter(n => !n.listed), listed = a.nodes.length - others.length;
+  els.btnArtPoll.disabled = a.polling;
+  els.btnArtPoll.title = a.polling ? 'Polling…' : 'Send an ArtPoll and list every node that answers. Changes nothing on any node.';
+  els.btnArtPoll.textContent = a.asked ? '⟳ Poll again' : 'Find Art-Net nodes';
+  els.artnetStatus.textContent = a.polling ? '— polling…' : a.at ? `— ${others.length} node(s), ${new Date(a.at).toLocaleTimeString()}` : '';
+  if (!a.asked) {
+    els.artnetArea.innerHTML = `<div class="artnet-note muted">Nodes from other makers (MA, ETC, ELC, …) that speak Art-Net. Read-only: this sends an ArtPoll, which changes nothing.
+      It uses this computer's Art-Net port (UDP 6454), so other Art-Net software here can't open it while this tool runs; after the first poll, every Scan polls again.</div>`;
+    return;
+  }
+  const notes = [];
+  if (a.error) notes.push(`<div class="combo-note warn">Could not poll: ${esc(a.error)}</div>`);
+  if (listed) notes.push(`<div class="artnet-note muted">${listed} Luminex device(s) in the list above also answered.</div>`);
+  if (!others.length) {
+    els.artnetArea.innerHTML = notes.join('') + (a.at && !a.error ? '<div class="artnet-note muted">No other Art-Net nodes answered.</div>' : '');
+    return;
+  }
+  const port = p => `<span class="artnet-port${p.sending ? ' sending' : ''}" title="${p.output ? 'Output' : p.input ? 'Input' : 'Port'} at Art-Net ${esc(p.address)}${p.sacn ? ', fed by sACN' : ''}${p.sending ? ', data going out' : ''}">${p.input && !p.output ? 'in ' : ''}${p.universe}${p.sacn ? ' sACN' : ''}</span>`;
+  els.artnetArea.innerHTML = notes.join('') + `<table class="scheme-table artnet-table"><thead><tr><th>Name</th><th>Maker</th><th>Address</th><th>MAC</th><th>Universes</th><th>RDM</th><th>Firmware</th><th>Status</th></tr></thead><tbody>` +
+    others.map(n => `<tr><td><b>${esc(n.shortName || '—')}</b>${n.longName && n.longName !== n.shortName ? `<small>${esc(n.longName)}</small>` : ''}${n.kind !== 'node' ? `<small>${esc(n.kind)}</small>` : ''}</td>` +
+      `<td>${esc(n.maker || '—')}</td>` +
+      `<td class="mono">${esc(n.ip)}${n.dhcp ? ' <span class="muted">DHCP</span>' : ''}${n.sharedIp ? '<small class="artnet-shared">shared with another node</small>' : ''}</td>` +
+      `<td class="mono muted">${esc(n.mac || '—')}</td>` +
+      `<td>${n.ports.length ? n.ports.map(port).join(' ') : '<span class="muted">none</span>'}</td>` +
+      `<td>${n.rdm ? 'Yes' : '<span class="muted">No</span>'}</td>` +
+      `<td class="mono">${esc(n.firmware || '—')}</td>` +
+      `<td class="artnet-report muted" title="${esc(n.report)}">${esc(n.report)}</td></tr>`).join('') + '</tbody></table>';
+}
+
 function renderButtons() {
   const sel = selectedDevices();
   const busy = jobActive() || state.scanning;
@@ -785,6 +820,7 @@ els.historyList.addEventListener('click', onConfigureClick);
 els.btnClearHistory.addEventListener('click', () => { history = []; save('iptop.history', history); schemeDirty = true; render(); });
 
 // ─── Actions ────────────────────────────────────────────────────────────────
+els.btnArtPoll.addEventListener('click', () => { log('Polling for Art-Net nodes…'); post('/api/artnet/poll').catch(e => log('ArtPoll failed: ' + e.message)); });
 for (const b of [els.btnScan, viewEls.scan]) b.addEventListener('click', () => { log('Scanning…'); post('/api/scan').catch(e => log('Scan failed: ' + e.message)); });
 
 async function sendPhase(items) {
