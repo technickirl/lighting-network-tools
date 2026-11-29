@@ -1,6 +1,9 @@
 package luminex
 
 import (
+	"errors"
+	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,5 +80,76 @@ func TestWatchInterfacesReportsAddedAndRemoved(t *testing.T) {
 	want := []change{{"en7 2.0.0.250/8", ""}, {"", "en0 192.168.1.250/16"}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// A computer with no default route (a Pi on a show network with no gateway)
+// cannot join the mDNS group on "any" interface: Linux answers "no such
+// device". listenMulticastOn then joins on each interface in turn until one takes.
+func TestListenMDNSFallsBackToEachInterface(t *testing.T) {
+	ifis := []net.Interface{{Index: 2, Name: "wlan0"}, {Index: 3, Name: "eth0"}}
+	var tried []string
+	defer func(orig func(string, *net.Interface, *net.UDPAddr) (*net.UDPConn, error)) { listenMulticast = orig }(listenMulticast)
+	listenMulticast = func(_ string, ifi *net.Interface, _ *net.UDPAddr) (*net.UDPConn, error) {
+		name := "default"
+		if ifi != nil {
+			name = ifi.Name
+		}
+		tried = append(tried, name)
+		if name != "eth0" {
+			return nil, errors.New("setsockopt: no such device")
+		}
+		return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	}
+	conn, err := listenMulticastOn(ifis, mdnsGroup)
+	if err != nil {
+		t.Fatalf("listenMulticastOn: %v", err)
+	}
+	conn.Close()
+	if got := strings.Join(tried, ","); got != "default,wlan0,eth0" {
+		t.Errorf("tried %s, want default,wlan0,eth0", got)
+	}
+}
+
+func TestListenMDNSDefaultFirstAndError(t *testing.T) {
+	defer func(orig func(string, *net.Interface, *net.UDPAddr) (*net.UDPConn, error)) { listenMulticast = orig }(listenMulticast)
+	calls := 0
+	listenMulticast = func(_ string, ifi *net.Interface, _ *net.UDPAddr) (*net.UDPConn, error) {
+		calls++
+		if ifi == nil {
+			return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		}
+		t.Errorf("tried %s after the default join worked", ifi.Name)
+		return nil, errors.New("unexpected")
+	}
+	conn, err := listenMulticastOn([]net.Interface{{Index: 3, Name: "eth0"}}, mdnsGroup)
+	if err != nil || calls != 1 {
+		t.Fatalf("default join: err %v, %d calls", err, calls)
+	}
+	conn.Close()
+
+	// Every join fails: the error is the default join's, which says what is
+	// wrong (no route), not the last interface's.
+	listenMulticast = func(_ string, ifi *net.Interface, _ *net.UDPAddr) (*net.UDPConn, error) {
+		if ifi == nil {
+			return nil, errors.New("setsockopt: no such device")
+		}
+		return nil, errors.New("address in use")
+	}
+	_, err = listenMulticastOn([]net.Interface{{Index: 3, Name: "eth0"}}, mdnsGroup)
+	if err == nil || err.Error() != "setsockopt: no such device" {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestNoBrowseErrorNamesBonjourOnlyWhereItExists(t *testing.T) {
+	base := errors.New("cannot bind UDP 5353: x")
+	if msg := noBrowseError(base, "linux").Error(); strings.Contains(msg, "Bonjour") || !strings.HasPrefix(msg, base.Error()) {
+		t.Errorf("linux: %s", msg)
+	}
+	for _, goos := range []string{"darwin", "windows"} {
+		if msg := noBrowseError(base, goos).Error(); !strings.Contains(msg, "install Bonjour") {
+			t.Errorf("%s: %s", goos, msg)
+		}
 	}
 }

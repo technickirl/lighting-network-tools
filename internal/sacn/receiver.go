@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/net/ipv4"
+
+	"github.com/technickirl/lighting-network-tools/internal/luminex"
 )
 
 const (
@@ -84,7 +86,9 @@ func newReceiver() *Receiver {
 // The socket is opened so that other sACN software on this computer can hold the
 // same port at the same time.
 func Open(port int) (*Receiver, error) {
-	conn, err := net.ListenMulticastUDP("udp4", nil, &net.UDPAddr{IP: GroupAddr(DiscoveryUniverse), Port: port})
+	// luminex.ListenMulticastUDP, not net's: it still joins when this computer
+	// has no default route (a Pi on a show network with no gateway).
+	conn, err := luminex.ListenMulticastUDP(&net.UDPAddr{IP: GroupAddr(DiscoveryUniverse), Port: port})
 	if err != nil {
 		return nil, fmt.Errorf("cannot listen on UDP %d: %w", port, err)
 	}

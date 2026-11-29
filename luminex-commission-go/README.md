@@ -211,7 +211,10 @@ Mac, `%AppData%\luminex-commission\` on Windows; `LUMINEX_LAN_PIN_FILE` moves it
 
 ## Raspberry Pi (headless, starts at boot)
 
-Not yet run on a real Pi. Download `LuminexCommission-<version>-linux-armv6.tar.gz` for 32-bit Pi
+For a Pi 5 (or 4) on 64-bit Raspberry Pi OS with the desktop, [`pi/`](pi/README.md) has a script
+that does all of this plus fixed addresses, SSH, VNC and the tool's page on the Pi's screen. By hand:
+
+The 64-bit build ran on a real Pi 5 on 29 Nov 2026; the 32-bit one has not run on a real Pi. Download `LuminexCommission-<version>-linux-armv6.tar.gz` for 32-bit Pi
 OS (any Pi, including a Pi 1 Model B) or `-linux-arm64.tar.gz` for 64-bit Pi OS on a Pi 3 or later
 (`cat /proc/device-tree/model` says which Pi it is), or build both with `./scripts/build.sh`. Copy it over:
 
