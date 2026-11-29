@@ -427,3 +427,60 @@ func TestSavePINThenLANAtStart(t *testing.T) {
 		t.Errorf("savePIN(\"\"): exit %d, still saved", code)
 	}
 }
+
+// portOf is the port an httptest server listens on.
+func portOf(t *testing.T, srv *httptest.Server) int {
+	t.Helper()
+	return srv.Listener.Addr().(*net.TCPAddr).Port
+}
+
+// A second launch finds the copy already running and does not start another;
+// anything else on the port is walked past as before, and so is everything
+// when the port was given (--port, PORT).
+func TestSecondLaunchFindsTheRunningCopy(t *testing.T) {
+	commissionSrv := httptest.NewServer(luminex.LocalOnly(newMux(commission.Options{})))
+	defer commissionSrv.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"title":"Some other tool","version":"9.9"}`)
+	}))
+	defer other.Close()
+	notFound := httptest.NewServer(http.NotFoundHandler())
+	defer notFound.Close()
+
+	cp := portOf(t, commissionSrv)
+	r, ok := commissionAt(cp)
+	if !ok || r.Title != appTitle || r.Version != version || r.DryRun != luminex.DryRun {
+		t.Fatalf("Commission on %d: got %+v, %v", cp, r, ok)
+	}
+	ln, at, found, err := listen(cp, true)
+	if err != nil || ln != nil || found == nil || at != cp || found.Version != version {
+		t.Fatalf("listen beside a running copy: ln %v, at %d, found %+v, err %v", ln, at, found, err)
+	}
+
+	for name, srv := range map[string]*httptest.Server{"other tool": other, "404": notFound} {
+		p := portOf(t, srv)
+		if r, ok := commissionAt(p); ok {
+			t.Errorf("%s on %d taken for Commission: %+v", name, p, r)
+		}
+		ln, at, found, err := listen(p, true)
+		if err != nil || ln == nil || found != nil || at <= p {
+			t.Fatalf("%s on %d: ln %v, at %d, found %+v, err %v", name, p, ln, at, found, err)
+		}
+		ln.Close()
+	}
+
+	ln, at, found, err = listen(cp, false) // --port: walk on without asking, as before
+	if err != nil || ln == nil || found != nil || at <= cp {
+		t.Fatalf("explicit port beside a running copy: ln %v, at %d, found %+v, err %v", ln, at, found, err)
+	}
+	ln.Close()
+
+	// Nothing on the port at all: nothing to ask, and nothing found.
+	free, _ := net.Listen("tcp", "127.0.0.1:0")
+	fp := free.Addr().(*net.TCPAddr).Port
+	free.Close()
+	if _, ok := commissionAt(fp); ok {
+		t.Fatal("an empty port taken for Commission")
+	}
+}
