@@ -5,8 +5,9 @@ package luminex
 // Two backends:
 //   mdns    native multicast socket. Go's ListenMulticastUDP sets SO_REUSEADDR
 //           (and SO_REUSEPORT on macOS/BSD), so it can share UDP 5353 with
-//           mDNSResponder on macOS and with Windows' own mDNS. The group is
-//           joined on every IPv4 interface and queries are sent out of each.
+//           mDNSResponder on macOS, Windows' own mDNS and avahi on Linux. The
+//           group is joined on every IPv4 interface and queries are sent out
+//           of each.
 //   dns-sd  Apple's CLI as child processes (macOS, or Windows with Bonjour).
 //           Used when the native socket cannot bind, or MDNS_BACKEND=dns-sd.
 
@@ -120,8 +121,52 @@ func unescapeName(s string) string {
 	return s
 }
 
+// listenMulticast is net.ListenMulticastUDP; tests replace it.
+var listenMulticast = net.ListenMulticastUDP
+
+// ListenMulticastUDP opens a UDP socket on the group's port and joins the group
+// (mDNS, sACN). It first lets the OS pick the interface for the join (nil), as
+// every Mac and Windows PC so far has done. That pick follows the default
+// route, so on a computer with none (a Raspberry Pi on a show network with no
+// gateway) Linux refuses the join with "no such device"; the socket is then
+// opened with the join on each interface in turn until one takes. Callers join
+// the other interfaces themselves. The error is the default join's.
+func ListenMulticastUDP(group *net.UDPAddr) (*net.UDPConn, error) {
+	return listenMulticastOn(multicastInterfaces(), group)
+}
+
+func listenMulticastOn(ifis []net.Interface, group *net.UDPAddr) (*net.UDPConn, error) {
+	conn, err := listenMulticast("udp4", nil, group)
+	if err == nil {
+		return conn, nil
+	}
+	for i := range ifis {
+		if c, err2 := listenMulticast("udp4", &ifis[i], group); err2 == nil {
+			Logf("multicast %v: the default join failed (%v); joined on %s instead", group, err, ifis[i].Name)
+			return c, nil
+		}
+	}
+	return nil, err
+}
+
+// multicastInterfaces is each up, multicast-capable interface with an IPv4
+// address, once.
+func multicastInterfaces() []net.Interface {
+	seen := map[int]bool{}
+	var out []net.Interface
+	for _, i := range LocalInterfaces() {
+		if seen[i.ifi.Index] || i.ifi.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		seen[i.ifi.Index] = true
+		out = append(out, i.ifi)
+	}
+	return out
+}
+
 func mdnsScan(d time.Duration) ([]rawService, error) {
-	conn, err := net.ListenMulticastUDP("udp4", nil, mdnsGroup)
+	all := multicastInterfaces()
+	conn, err := listenMulticastOn(all, mdnsGroup)
 	if err != nil {
 		return nil, fmt.Errorf("cannot bind UDP 5353: %w", err)
 	}
@@ -131,16 +176,10 @@ func mdnsScan(d time.Duration) ([]rawService, error) {
 
 	// Join the group on every usable interface so queries and answers flow
 	// through the NIC that is actually plugged into the switch.
-	seenIf := map[int]bool{}
 	var ifis []net.Interface
-	for _, i := range LocalInterfaces() {
-		if seenIf[i.ifi.Index] || i.ifi.Flags&net.FlagMulticast == 0 {
-			continue
-		}
-		seenIf[i.ifi.Index] = true
-		ifi := i.ifi
-		// ListenMulticastUDP has already joined the group on the OS default
-		// interface, so that join fails with "address already in use" (worded
+	for _, ifi := range all {
+		// ListenMulticastUDP has already joined the group on one interface (the
+		// OS default, or the one listenMDNS fell back to), so that join fails with "address already in use" (worded
 		// differently on Windows, where it is WSAEADDRINUSE). The interface is
 		// kept for sending whatever the join said: dropping it on the error text
 		// used to leave the real NIC out on a Windows PC with a second
@@ -363,6 +402,16 @@ func dnsSdScan(d time.Duration) ([]rawService, error) {
 	return out, nil
 }
 
+// noBrowseError is the scan error shown when the native socket failed and
+// there is no dns-sd to fall back to. Bonjour exists only for macOS and
+// Windows, so on Linux (a Raspberry Pi) the advice is about the network port.
+func noBrowseError(err error, goos string) error {
+	if goos == "linux" {
+		return fmt.Errorf("%v, so this computer cannot browse for devices. Check the network port is connected and has an IPv4 address, then rescan", err)
+	}
+	return fmt.Errorf("%v, and Bonjour (dns-sd) is not installed, so this computer cannot browse for devices. Close other mDNS software or install Bonjour, then rescan", err)
+}
+
 // ───────────────────────── public ─────────────────────────
 
 // Scan returns devices built purely from TXT records. The error is non-nil
@@ -381,7 +430,7 @@ func Scan(d time.Duration) ([]Device, error) {
 		if err != nil {
 			Warnf("native mDNS failed: %v", err)
 			if !haveDnsSd() {
-				return nil, fmt.Errorf("%v, and Bonjour (dns-sd) is not installed, so this computer cannot browse for devices. Close other mDNS software or install Bonjour, then rescan", err)
+				return nil, noBrowseError(err, runtime.GOOS)
 			}
 			setBackend("dns-sd", "native socket could not bind UDP 5353; using Bonjour's dns-sd")
 			raw, err = dnsSdScan(d)
