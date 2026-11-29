@@ -110,7 +110,7 @@ func (c *Controller) read() {
 		ip := from.IP.String()
 		c.mu.Lock()
 		for _, w := range c.waiters {
-			if w.op == op && w.from == ip {
+			if w.op == op && (w.from == "" || w.from == ip) {
 				select {
 				case w.ch <- pkt:
 				default:
@@ -121,6 +121,7 @@ func (c *Controller) read() {
 	}
 }
 
+// listen collects packets with opcode op from ip ("" for any address).
 func (c *Controller) listen(ip string, op uint16) (<-chan []byte, func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -172,6 +173,43 @@ func (c *Controller) Poll(ip string, wait time.Duration) ([]PollReply, error) {
 			}
 		case <-end:
 			luminex.Logf("← Art-Net %s %d ArtPollReply", ip, len(out))
+			return out, nil
+		}
+	}
+}
+
+// Discover sends an ArtPoll to each address in to (directed broadcast addresses,
+// such as 192.168.255.255, or single nodes) and returns every ArtPollReply that
+// arrives within wait, from any node. A node with several groups of ports sends
+// one reply per group. It only reads: an ArtPoll changes nothing on a node, and
+// consoles send one every few seconds. It fails only when no ArtPoll could be sent.
+func (c *Controller) Discover(to []string, wait time.Duration) ([]PollReply, error) {
+	ch, done := c.listen("", OpPollReply)
+	defer done()
+	var sendErr error
+	sent := 0
+	for _, ip := range to {
+		if err := c.send(ip, PollPacket(), "ArtPoll"); err != nil {
+			sendErr = err
+			continue
+		}
+		sent++
+	}
+	if sent == 0 {
+		if sendErr == nil {
+			sendErr = errors.New("no network address to send an ArtPoll on")
+		}
+		return nil, sendErr
+	}
+	var out []PollReply
+	for end := time.After(wait); ; {
+		select {
+		case b := <-ch:
+			if r, err := ParsePollReply(b); err == nil {
+				out = append(out, r)
+			}
+		case <-end:
+			luminex.Logf("← Art-Net %d ArtPollReply from the ArtPoll to %s", len(out), strings.Join(to, ", "))
 			return out, nil
 		}
 	}

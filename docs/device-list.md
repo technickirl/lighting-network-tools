@@ -93,6 +93,12 @@ go to the address), so connect them one at a time.
 | GigaCore Gen2 | `PUT /api/device/name "<name>"` (JSON string; `[a-zA-Z0-9 _-]`, max 64) | GigaCore WebApi 1.5.0 (used on a real 16tf) |
 | GigaCore Gen1 | `GET /config/switchlegend`, then `POST /config/switchlegend` `sw_name` (max 16) `sw_id` `sw_descr`, then `POST /config/icfg_conf_save save=1` | read off the Gen1 web UI; set five real switches on 5 Nov 2026 |
 
+`POST /api/artnet/poll` (Other Art-Net nodes, `artnet.go`) sends an ArtPoll to the directed broadcast
+address of each of this computer's networks and lists every node that answers within 3 s, its
+ArtPollReplies (one per group of ports) joined by MAC, or by address when it sends none. It only
+reads. It opens the Art-Net port (`artnet.Shared`), so it waits for the operator's first press; after
+that each scan polls too. The state's `artnet` holds `{asked, polling, at, error, nodes}`.
+
 `POST /api/client-log {message, agent}` writes a page's script error into the tool's log as `page error from
 <address>: …` (2.1.4): a page on an iPad has no console to read. The page also shows it under the device list.
 

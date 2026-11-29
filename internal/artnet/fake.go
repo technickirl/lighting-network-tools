@@ -99,7 +99,10 @@ type FakeNode struct {
 	// TodBinds overrides the BindIndex of each table at a port-address, in the
 	// order they are sent (shared ports, then the port's own), as a real node's
 	// do not follow the port number.
-	TodBinds  map[PortAddress][]int
+	TodBinds map[PortAddress][]int
+	// Poll is what the fake answers an ArtPoll with, one ArtPollReply each
+	// (none when empty). A reply with no IP gets the fake's own address.
+	Poll      []PollReply
 	enabledFn func(PortAddress) bool
 	listedFn  func(PortAddress) map[UID]bool
 	// Requests counts the RDM requests received.
@@ -163,6 +166,17 @@ func (f *FakeNode) serve() {
 		var listed map[UID]bool
 		on := false
 		switch op {
+		case OpPoll:
+			f.mu.Lock()
+			polls := append([]PollReply(nil), f.Poll...)
+			f.mu.Unlock()
+			for _, r := range polls {
+				if r.IP == nil {
+					r.IP = f.Addr().IP
+				}
+				_, _ = f.conn.WriteToUDP(PollReplyPacket(r), from)
+			}
+			continue
 		case OpTodReq:
 			if len(b) >= 25 {
 				pa = PortAddress(uint16(b[21]&0x7F)<<8 | uint16(b[24]))

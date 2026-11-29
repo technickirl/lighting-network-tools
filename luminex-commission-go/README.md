@@ -353,6 +353,20 @@ Address changes are confirmed by mDNS, so a device mDNS cannot see will end as "
 seen afterwards" even when the change worked. A device with a password set cannot be
 added this way yet.
 
+## Other Art-Net nodes
+
+Under the device list in All devices and in Address & reset: nodes from any maker (MA,
+ETC, ELC, Swisson, DMXking, ...) that answer an ArtPoll, with their name, maker, address,
+MAC, universes, whether they do RDM, firmware and their own status line. Read-only: the
+page offers nothing to change on them. Luminex devices answer too; those already in the
+device list are counted, not repeated. A node sharing its address with another is marked.
+
+**Find Art-Net nodes** sends the first poll. It needs this computer's Art-Net port (UDP
+6454), so other Art-Net software on the same computer (a console's offline editor, say)
+cannot open it while the tool runs, which is why the tool waits to be asked. After the
+first poll every Scan polls again. The maker comes from the node's ESTA manufacturer ID;
+one the tool does not know shows as `ESTA <hex>h`.
+
 ## Not done yet
 
 - A dry-run edit on the configure page shows the badge, but its toast still says

@@ -488,3 +488,14 @@ span.grp-cell { cursor: default; }
 .so-t-cyan span, .so-chip.so-t-cyan { border-left-color: #22d3ee; }
 .so-t-magenta span, .so-chip.so-t-magenta { border-left-color: #e879f9; }
 .so-t-yellow span, .so-chip.so-t-yellow { border-left-color: #fde047; }
+
+/* Other Art-Net nodes */
+.artnet-note { margin-bottom: 8px; line-height: 1.5; }
+.artnet-table { width: 100%; }
+.artnet-table td { vertical-align: top; }
+.artnet-table small { display: block; font-size: 11px; color: var(--muted); }
+.artnet-table .mono { font-family: var(--mono); font-size: 12px; }
+.artnet-port { display: inline-block; font: 11px var(--mono); padding: 1px 5px; margin: 0 2px 2px 0; border: 1px solid var(--border2); border-radius: 3px; color: var(--muted); }
+.artnet-port.sending { color: var(--ok); border-color: #166534; }
+.artnet-report { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artnet-table small.artnet-shared { color: var(--warn); }
