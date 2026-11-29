@@ -54,6 +54,8 @@
   border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
 .nc .tab:hover{color:var(--text)}
 .nc .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.nc .tab:disabled{opacity:.4;cursor:not-allowed}
+.nc .tab:disabled:hover{color:var(--muted)}
 .nc .content{padding:16px}
 .nc .panel{display:none}
 .nc .panel.active{display:block}

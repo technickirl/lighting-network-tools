@@ -58,15 +58,20 @@ var pollers = struct {
 	m map[string]*poller
 }{m: map[string]*poller{}}
 
-func subscribe(ip string, c *wsClient) {
+// subscribe adds a page to a node's updates. For another maker's Art-Net node
+// (key "artnet:<address>") there is nothing to poll: the page only gets its RDM
+// tab's state as it changes.
+func subscribe(key string, c *wsClient) {
 	pollers.Lock()
 	defer pollers.Unlock()
-	p := pollers.m[ip]
+	p := pollers.m[key]
 	if p == nil {
-		p = &poller{ip: ip, subs: map[*wsClient]bool{}, stop: make(chan struct{})}
-		pollers.m[ip] = p
-		go p.run()
-		luminex.Logf("poller started for %s", ip)
+		p = &poller{ip: key, subs: map[*wsClient]bool{}, stop: make(chan struct{})}
+		pollers.m[key] = p
+		if _, art := splitKey(key); !art {
+			go p.run()
+			luminex.Logf("poller started for %s", key)
+		}
 	}
 	p.subs[c] = true
 }
@@ -211,8 +216,9 @@ func wsHandler(conn *websocket.Conn) {
 			return
 		}
 		var msg struct {
-			Type string `json:"type"`
-			IP   string `json:"ip"`
+			Type   string `json:"type"`
+			IP     string `json:"ip"`
+			Artnet bool   `json:"artnet"` // another maker's node: its RDM tab's state only
 		}
 		if json.Unmarshal([]byte(raw), &msg) != nil {
 			continue
@@ -222,9 +228,9 @@ func wsHandler(conn *websocket.Conn) {
 			if subscribed != "" {
 				unsubscribe(subscribed, c)
 			}
-			subscribed = msg.IP
-			subscribe(msg.IP, c)
-			c.send(obj{"type": "subscribed", "ip": msg.IP})
+			subscribed = rdmNode{ip: msg.IP, art: msg.Artnet}.key()
+			subscribe(subscribed, c)
+			c.send(obj{"type": "subscribed", "ip": msg.IP, "artnet": msg.Artnet})
 		case msg.Type == "unsubscribe" && subscribed != "":
 			unsubscribe(subscribed, c)
 			subscribed = ""

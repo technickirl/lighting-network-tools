@@ -666,7 +666,7 @@ function renderArtnet() {
   els.btnArtPoll.textContent = a.asked ? '⟳ Poll again' : 'Find Art-Net nodes';
   els.artnetStatus.textContent = a.polling ? '— polling…' : a.at ? `— ${others.length} node(s), ${new Date(a.at).toLocaleTimeString()}` : '';
   if (!a.asked) {
-    els.artnetArea.innerHTML = `<div class="artnet-note muted">Nodes from other makers (MA, ETC, ELC, …) that speak Art-Net. Read-only: this sends an ArtPoll, which changes nothing.
+    els.artnetArea.innerHTML = `<div class="artnet-note muted">Nodes from other makers (MA, ETC, ELC, …) that speak Art-Net. Finding them sends an ArtPoll, which changes nothing; a node that does RDM gets an RDM page like a LumiNode's.
       It uses this computer's Art-Net port (UDP 6454), so other Art-Net software here can't open it while this tool runs; after the first poll, every Scan polls again.</div>`;
     return;
   }
@@ -678,7 +678,7 @@ function renderArtnet() {
     return;
   }
   const port = p => `<span class="artnet-port${p.sending ? ' sending' : ''}" title="${p.output ? 'Output' : p.input ? 'Input' : 'Port'} at Art-Net ${esc(p.address)}${p.sacn ? ', fed by sACN' : ''}${p.sending ? ', data going out' : ''}">${p.input && !p.output ? 'in ' : ''}${p.universe}${p.sacn ? ' sACN' : ''}</span>`;
-  els.artnetArea.innerHTML = notes.join('') + `<table class="scheme-table artnet-table"><thead><tr><th>Name</th><th>Maker</th><th>Address</th><th>MAC</th><th>Universes</th><th>RDM</th><th>Firmware</th><th>Status</th></tr></thead><tbody>` +
+  els.artnetArea.innerHTML = notes.join('') + `<table class="scheme-table artnet-table"><thead><tr><th>Name</th><th>Maker</th><th>Address</th><th>MAC</th><th>Universes</th><th>RDM</th><th>Firmware</th><th>Status</th><th></th></tr></thead><tbody>` +
     others.map(n => `<tr><td><b>${esc(n.shortName || '—')}</b>${n.longName && n.longName !== n.shortName ? `<small>${esc(n.longName)}</small>` : ''}${n.kind !== 'node' ? `<small>${esc(n.kind)}</small>` : ''}</td>` +
       `<td>${esc(n.maker || '—')}</td>` +
       `<td class="mono">${esc(n.ip)}${n.dhcp ? ' <span class="muted">DHCP</span>' : ''}${n.sharedIp ? '<small class="artnet-shared">shared with another node</small>' : ''}</td>` +
@@ -686,7 +686,19 @@ function renderArtnet() {
       `<td>${n.ports.length ? n.ports.map(port).join(' ') : '<span class="muted">none</span>'}</td>` +
       `<td>${n.rdm ? 'Yes' : '<span class="muted">No</span>'}</td>` +
       `<td class="mono">${esc(n.firmware || '—')}</td>` +
-      `<td class="artnet-report muted" title="${esc(n.report)}">${esc(n.report)}</td></tr>`).join('') + '</tbody></table>';
+      `<td class="artnet-report muted" title="${esc(n.report)}">${esc(n.report)}</td>` +
+      `<td>${artnetRdmButton(n)}</td></tr>`).join('') + '</tbody></table>';
+}
+
+// artnetRdmButton opens the node's RDM page in the Node view (disabled, with the
+// reason, when it cannot have one).
+function artnetRdmButton(n) {
+  const why = !state.configureUrl ? 'This tool has no RDM page'
+    : !n.rdm ? 'The node does not say it can do RDM'
+    : !n.ports.some(p => p.output) ? 'The node lists no DMX outputs'
+    : n.sharedIp ? `Another node answers at ${n.ip} too, so this computer cannot tell them apart. Give one a new address at the node first`
+    : '';
+  return `<button class="btn btn-configure" data-artnode-ip="${esc(n.ip)}" title="${esc(why || `RDM fixtures on ${n.shortName || n.ip}'s ports`)}" ${why ? 'disabled' : ''}>RDM</button>`;
 }
 
 function renderButtons() {
@@ -820,6 +832,12 @@ els.historyList.addEventListener('click', onConfigureClick);
 els.btnClearHistory.addEventListener('click', () => { history = []; save('iptop.history', history); schemeDirty = true; render(); });
 
 // ─── Actions ────────────────────────────────────────────────────────────────
+els.artnetArea.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-artnode-ip]');
+  if (!b || b.disabled) return;
+  if (typeof openArtNode !== 'function') { reportPageError('The Node view did not load (node.js), so the RDM page cannot open.'); return; }
+  openArtNode(b.dataset.artnodeIp);
+});
 els.btnArtPoll.addEventListener('click', () => { log('Polling for Art-Net nodes…'); post('/api/artnet/poll').catch(e => log('ArtPoll failed: ' + e.message)); });
 for (const b of [els.btnScan, viewEls.scan]) b.addEventListener('click', () => { log('Scanning…'); post('/api/scan').catch(e => log('Scan failed: ' + e.message)); });
 

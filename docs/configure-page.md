@@ -39,6 +39,17 @@ IDENTIFY_DEVICE, each read back. Page API: `GET /api/node/{ip}/rdm`, `PUT /api/n
 `GET …/fixture/{uid}/details`, `POST …/fixture/{uid}/param` `{"pid", "value"}`, `POST …/fixture/{uid}/factory-reset`
 (optional `{"keepAddress": true}`) and `POST …/fixture/{uid}/restart` (ports 1-based).
 
+Another maker's Art-Net node gets the same requests at `/api/artnode/{ip}/rdm…`
+(`internal/nodeconfig/rdm_node.go`), and the page opens it with `ncOpenArt(ip)`: only its
+Device and RDM tabs work. Its ports come from a unicast ArtPoll (the replies naming its address,
+kept for 30 s), one row per universe its outputs send to, numbered by the first port on it; each
+row's `rdm` is the node's RDM flag less Art-Net 4's per-port "RDM disabled" bit. `PUT …/rdm/{port}`
+answers 400 (RDM is switched at the node), Rediscover is an ArtTodControl flush (logged, not sent,
+under DRY_RUN), and a read that gets no answer fails instead of falling back to what the node
+overheard. Its state is kept under `artnet:<ip>`, apart from a LumiNode's at the same address, and
+a page gets it over `/api/live` by subscribing with `{type:"subscribe", ip, artnet:true}` (no
+polling); the pushes carry `artnet: true`.
+
 Quick Setup order matters: detach a block's IOs, `DELETE` the block, `PUT`
 the new block, then assign input slot 0 and the DMX output. The device
 tracks IO usage globally and refuses to reuse an IO that is still attached.

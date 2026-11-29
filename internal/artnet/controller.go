@@ -321,6 +321,19 @@ func (c *Controller) TodTables(ip string, pa PortAddress, want int, wait time.Du
 	}
 }
 
+// Flush asks a node to search one port-address's DMX lines for RDM devices
+// again (ArtTodControl AtcFlush). The node answers with its new table when the
+// search is done, which can take several seconds; ask for it with TodTables.
+// Under DRY_RUN it is logged, not sent, and returns luminex.ErrDryRun.
+func (c *Controller) Flush(ip string, pa PortAddress) error {
+	if luminex.DryRun {
+		luminex.Logf("→ Art-Net %s ArtTodControl flush %s", ip, pa)
+		luminex.Logf("  DRY RUN — not sent")
+		return luminex.ErrDryRun
+	}
+	return c.send(ip, TodFlushPacket(pa), "ArtTodControl flush "+pa.String())
+}
+
 func (c *Controller) line(ip string) *sync.Mutex {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -105,8 +105,9 @@ type FakeNode struct {
 	Poll      []PollReply
 	enabledFn func(PortAddress) bool
 	listedFn  func(PortAddress) map[UID]bool
-	// Requests counts the RDM requests received.
+	// Requests counts the RDM requests received, Flushes the ArtTodControl flushes.
 	Requests int
+	Flushes  int
 }
 
 // ServeFake listens on addr ("127.0.0.1:0" in tests) and answers until Close.
@@ -177,6 +178,15 @@ func (f *FakeNode) serve() {
 				_, _ = f.conn.WriteToUDP(PollReplyPacket(r), from)
 			}
 			continue
+		case OpTodCtl: // a flush: search again, then send the table as for a request
+			if len(b) >= 24 && b[22] == 0x01 {
+				f.mu.Lock()
+				f.Flushes++
+				f.mu.Unlock()
+				pa = PortAddress(uint16(b[21]&0x7F)<<8 | uint16(b[23]))
+				on = f.enabled(pa)
+				op = OpTodReq
+			}
 		case OpTodReq:
 			if len(b) >= 25 {
 				pa = PortAddress(uint16(b[21]&0x7F)<<8 | uint16(b[24]))

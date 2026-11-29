@@ -51,7 +51,7 @@ DEVICE_PORT=8080 go run ./luminex-commission-go
 go run ./cmd/fakesacn
 
 # Made-up Art-Net nodes from other makers, answering ArtPoll on 127.0.0.1:6455,
-# for the device list's Other Art-Net nodes section
+# for the device list's Other Art-Net nodes section; "Stage RDM" (127.0.0.1) has fake RDM fixtures
 go run ./cmd/fakeartnet
 DEVICE_ARTNET_PORT=6455 go run ./luminex-commission-go
 

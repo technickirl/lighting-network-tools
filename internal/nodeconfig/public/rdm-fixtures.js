@@ -155,10 +155,10 @@ async function rdmBatchOpen(kind) {
   }
   try {
     if (kind === 'personality' || kind === 'readdress') {
-      const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(first.uid)}/personalities`);
+      const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(first.uid)}/personalities`);
       if (rdm.batch && rdm.batch.kind === kind) rdm.batch.options = d.personalities;
     } else if (kind === 'setting') {
-      const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(first.uid)}/details`);
+      const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(first.uid)}/details`);
       // Not SET-only ones: nothing says what they do, so they go one fixture at a time from its page.
       const opts = d.settings.filter(s => !s.readOnly && !s.error && s.kind !== 'action');
       if (rdm.batch && rdm.batch.kind === kind) {
@@ -218,7 +218,7 @@ function rdmReplace(port, fixture) {
 
 function rdmBatchIdentify(on) {
   rdmBatchEach(on ? 'Identify on' : 'Identify off', (f, ip, port) =>
-    call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { identify: on }));
+    call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { identify: on }));
 }
 
 function rdmBatchRun(kind) {
@@ -226,19 +226,19 @@ function rdmBatchRun(kind) {
   if (kind === 'personality') {
     const n = +nc$('rdm-b-pers').value;
     rdmBatchEach(`Personality ${n}`, (f, ip, port) =>
-      call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { personality: n }));
+      call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { personality: n }));
   } else if (kind === 'setting') {
     const s = b.options.find(o => o.pid === b.pid);
     const v = rdmReadValue(s, 'rdm-b-val');
     if (v.error) { toast(v.error, true); return; }
     rdmBatchEach(s.name, async (f, ip, port) => {
-      const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}/param`, 'POST', { pid: s.pid, value: v.value });
+      const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}/param`, 'POST', { pid: s.pid, value: v.value });
       return { dryRun: d.dryRun, note: `${s.name}: ${rdmValueText(d.setting)}` };
     });
   } else if (kind === 'factory') {
     const keep = b.keepAddr !== false;
     rdmBatchEach('Factory reset', async (f, ip, port) => {
-      const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}/factory-reset`, 'POST', keep ? { keepAddress: true } : null);
+      const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}/factory-reset`, 'POST', keep ? { keepAddress: true } : null);
       return d.dryRun ? d : { ...d, note: d.note ? `Reset, ${d.note}` : 'Reset ✓' };
     });
   } else if (kind === 'readdress') {
@@ -252,7 +252,7 @@ function rdmBatchRun(kind) {
       if (r.personality && r.personality !== f.personality) body.personality = r.personality;
       if (r.start !== f.start) body.start = r.start;
       if (!Object.keys(body).length) return { note: `Already at ${r.start}` };
-      const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', body);
+      const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', body);
       return d.dryRun ? d : { ...d, note: `${f.start} → ${r.start}${body.personality ? ', mode ' + body.personality : ''}` };
     });
   }
@@ -409,7 +409,7 @@ async function rdmLoadPanel() {
   p.loading = true;
   renderRdm();
   try {
-    const d = await call(`/api/node/${ip}/rdm/${p.port}/fixture/${encodeURIComponent(p.uid)}/details`);
+    const d = await call(`${rdmApi(ip)}/rdm/${p.port}/fixture/${encodeURIComponent(p.uid)}/details`);
     if (rdm.panel !== p) return;
     p.details = d;
     p.error = null;
@@ -510,7 +510,7 @@ async function rdmPanelSet(pid, value) {
   rdm.fxBusy[p.uid] = 'Sending…';
   renderRdm();
   try {
-    const d = await call(`/api/node/${ip}/rdm/${p.port}/fixture/${encodeURIComponent(p.uid)}/param`, 'POST', { pid, value });
+    const d = await call(`${rdmApi(ip)}/rdm/${p.port}/fixture/${encodeURIComponent(p.uid)}/param`, 'POST', { pid, value });
     if (rdm.panel === p) {
       const i = p.details.settings.findIndex(x => x.pid === pid);
       if (i >= 0) p.details.settings[i] = { ...d.setting, text: d.setting.text || (s.kind === 'number' ? '' : s.text) };
@@ -531,7 +531,7 @@ async function rdmPanelAction(action) {
   try {
     const f = rdmFind(p.port, p.uid) || {};
     const keep = action === 'factory-reset' && p.keepAddr !== false && f.start != null;
-    const d = await call(`/api/node/${ip}/rdm/${p.port}/fixture/${encodeURIComponent(p.uid)}/${action}`, 'POST', keep ? { keepAddress: true } : null);
+    const d = await call(`${rdmApi(ip)}/rdm/${p.port}/fixture/${encodeURIComponent(p.uid)}/${action}`, 'POST', keep ? { keepAddress: true } : null);
     rdmReplace(p.port, d.fixture);
     toast(d.dryRun ? `DRY RUN — ${action} not sent${d.note ? ' (' + d.note + ')' : ''}` : `${d.fixture.model || p.uid}: ${action === 'restart' ? 'restarted' : 'factory reset'}${d.note ? ', ' + d.note : ''}, read back`);
   } catch (e) {
@@ -747,7 +747,7 @@ function rdmFollowRelease() {
   if (!ip || !rdm.followOwned) return;
   for (const [port, owned] of Object.entries(rdm.followOwned)) {
     for (const uid of owned) {
-      fetch(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(uid)}`, {
+      fetch(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(uid)}`, {
         method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identify: false }),
       }).catch(() => {});
     }
@@ -769,7 +769,7 @@ async function rdmIdOffAll(port) {
   let bad = 0;
   for (const f of res.fixtures.filter(x => !x.error)) {
     try {
-      const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { identify: false });
+      const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { identify: false });
       if (ip !== currentIp) return;
       if (d.dryRun) d.fixture.identify = false;
       rdmReplace(port, d.fixture);
@@ -823,7 +823,7 @@ async function rdmFollowSync() {
           if (on === null) continue;
           if (on) owned.add(f.uid); // before sending: if the reply is lost it may still be on
           try {
-            const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { identify: on });
+            const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', { identify: on });
             if (ip !== currentIp) return;
             if (d.dryRun) d.fixture.identify = on; // not sent: carry on as if it had been, so this settles
             rdmReplace(port, d.fixture);

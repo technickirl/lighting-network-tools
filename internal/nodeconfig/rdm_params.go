@@ -92,12 +92,12 @@ func (r fixtureRef) get(pid uint16, data []byte) ([]byte, error) {
 	return r.ctl.Get(r.ip, r.pa, r.uid, pid, data)
 }
 
-func openFixture(ip string, port int, uid string) (fixtureRef, error) {
+func openFixture(n rdmNode, port int, uid string) (fixtureRef, error) {
 	u, err := artnet.ParseUID(uid)
 	if err != nil {
 		return fixtureRef{}, err
 	}
-	pa, err := rdmTarget(ip, port)
+	pa, err := n.target(port)
 	if err != nil {
 		return fixtureRef{}, err
 	}
@@ -105,7 +105,7 @@ func openFixture(ip string, port int, uid string) (fixtureRef, error) {
 	if err != nil {
 		return fixtureRef{}, err
 	}
-	return fixtureRef{ctl, ip, pa, u}, nil
+	return fixtureRef{ctl, n.ip, pa, u}, nil
 }
 
 func (r fixtureRef) describe(info artnet.DeviceInfo, pid uint16) (artnet.ParamDescription, error) {
@@ -218,8 +218,9 @@ func (r fixtureRef) standardValue(st standardSetting) rdmSetting {
 }
 
 // fixtureDetails reads everything the fixture page shows.
-func fixtureDetails(ip string, port int, uid string) (obj, error) {
-	r, err := openFixture(ip, port, uid)
+func fixtureDetails(n rdmNode, port int, uid string) (obj, error) {
+	ip := n.ip
+	r, err := openFixture(n, port, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -325,12 +326,13 @@ func pairNames(in []rdmSetting) []rdmSetting {
 }
 
 // setFixtureParam sends one setting and returns it as read back.
-func setFixtureParam(ip string, port int, uid string, pid uint16, value any) (rdmSetting, error) {
-	r, err := openFixture(ip, port, uid)
+func setFixtureParam(n rdmNode, port int, uid string, pid uint16, value any) (rdmSetting, error) {
+	ip := n.ip
+	r, err := openFixture(n, port, uid)
 	if err != nil {
 		return rdmSetting{}, err
 	}
-	if err := checkFixturePort(ip, port, r.pa, r.uid); err != nil {
+	if err := n.checkPort(port, r.pa, r.uid); err != nil {
 		return rdmSetting{}, err
 	}
 	var data []byte
@@ -444,12 +446,13 @@ func rereadAfter(r fixtureRef, wait time.Duration) (rdmFixture, error) {
 // settings and the mode, but not the patch); the personality stays as the reset
 // left it. note says what happened to the address. A fixture read back is
 // returned even with an error, when the reset went but the address did not.
-func fixtureAction(ip string, port int, uid string, action string, keepAddress bool) (f rdmFixture, note string, err error) {
-	r, err := openFixture(ip, port, uid)
+func fixtureAction(n rdmNode, port int, uid string, action string, keepAddress bool) (f rdmFixture, note string, err error) {
+	ip := n.ip
+	r, err := openFixture(n, port, uid)
 	if err != nil {
 		return rdmFixture{}, "", err
 	}
-	if err := checkFixturePort(ip, port, r.pa, r.uid); err != nil {
+	if err := n.checkPort(port, r.pa, r.uid); err != nil {
 		return rdmFixture{}, "", err
 	}
 	keep := 0 // the address to set back; 0: none
@@ -528,44 +531,37 @@ func fixtureAction(ip string, port int, uid string, action string, keepAddress b
 	return f, fmt.Sprintf("address %d kept", keep), nil
 }
 
-func registerRDMParamRoutes(handle func(string, http.HandlerFunc)) {
-	params := func(w http.ResponseWriter, r *http.Request) (string, int, string, bool) {
-		ip := ipParam(w, r)
-		if ip == "" {
-			return "", 0, "", false
-		}
-		port := portParam(w, r)
-		if port == 0 {
-			return "", 0, "", false
-		}
-		return ip, port, r.PathValue("uid"), true
+func registerRDMParamRoutes(handle func(string, http.HandlerFunc), base string, art bool) {
+	params := func(w http.ResponseWriter, r *http.Request) (rdmNode, int, string, bool) {
+		n, port, good := nodePortParam(w, r, art)
+		return n, port, r.PathValue("uid"), good
 	}
-	handle("GET /api/node/{ip}/rdm/{port}/fixture/{uid}/details", func(w http.ResponseWriter, r *http.Request) {
-		ip, port, uid, good := params(w, r)
+	handle("GET "+base+"/{port}/fixture/{uid}/details", func(w http.ResponseWriter, r *http.Request) {
+		n, port, uid, good := params(w, r)
 		if !good {
 			return
 		}
-		d, err := fixtureDetails(ip, port, uid)
+		d, err := fixtureDetails(n, port, uid)
 		if err != nil {
-			deviceFail(w, "RDM details "+ip, err)
+			deviceFail(w, "RDM details "+n.ip, err)
 			return
 		}
 		ok(w, d)
 	})
-	handle("GET /api/node/{ip}/rdm/{port}/fixture/{uid}/slots", func(w http.ResponseWriter, r *http.Request) {
-		ip, port, uid, good := params(w, r)
+	handle("GET "+base+"/{port}/fixture/{uid}/slots", func(w http.ResponseWriter, r *http.Request) {
+		n, port, uid, good := params(w, r)
 		if !good {
 			return
 		}
-		slots, err := fixtureSlots(ip, port, uid)
+		slots, err := fixtureSlots(n, port, uid)
 		if err != nil {
-			deviceFail(w, "RDM slots "+ip, err)
+			deviceFail(w, "RDM slots "+n.ip, err)
 			return
 		}
 		ok(w, obj{"slots": slots})
 	})
-	handle("POST /api/node/{ip}/rdm/{port}/fixture/{uid}/param", func(w http.ResponseWriter, r *http.Request) {
-		ip, port, uid, good := params(w, r)
+	handle("POST "+base+"/{port}/fixture/{uid}/param", func(w http.ResponseWriter, r *http.Request) {
+		n, port, uid, good := params(w, r)
 		if !good {
 			return
 		}
@@ -577,16 +573,16 @@ func registerRDMParamRoutes(handle func(string, http.HandlerFunc)) {
 			fail(w, 400, errors.New(`send {"pid": n, "value": ...}`))
 			return
 		}
-		s, err := setFixtureParam(ip, port, uid, uint16(*body.PID), body.Value)
+		s, err := setFixtureParam(n, port, uid, uint16(*body.PID), body.Value)
 		if err != nil {
-			deviceFail(w, "RDM setting "+ip, err)
+			deviceFail(w, "RDM setting "+n.ip, err)
 			return
 		}
 		ok(w, obj{"setting": s, "dryRun": luminex.DryRun})
 	})
 	for _, action := range []string{"factory-reset", "restart"} {
-		handle("POST /api/node/{ip}/rdm/{port}/fixture/{uid}/"+action, func(w http.ResponseWriter, r *http.Request) {
-			ip, port, uid, good := params(w, r)
+		handle("POST "+base+"/{port}/fixture/{uid}/"+action, func(w http.ResponseWriter, r *http.Request) {
+			n, port, uid, good := params(w, r)
 			if !good {
 				return
 			}
@@ -597,12 +593,12 @@ func registerRDMParamRoutes(handle func(string, http.HandlerFunc)) {
 				fail(w, 400, fmt.Errorf("bad body: %v", err))
 				return
 			}
-			f, note, err := fixtureAction(ip, port, uid, action, body.KeepAddress)
+			f, note, err := fixtureAction(n, port, uid, action, body.KeepAddress)
 			if f.UID != "" && f.Error == "" {
-				rdmStoreFixture(ip, port, f) // also when the reset went but the address did not: every page shows the fixture as it is
+				rdmStoreFixture(n.key(), port, f) // also when the reset went but the address did not: every page shows the fixture as it is
 			}
 			if err != nil {
-				deviceFail(w, "RDM "+action+" "+ip, err)
+				deviceFail(w, "RDM "+action+" "+n.ip, err)
 				return
 			}
 			out := obj{"fixture": f, "dryRun": luminex.DryRun}

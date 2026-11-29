@@ -38,6 +38,7 @@ type rdmPort struct {
 	Universe int    `json:"universe"` // the Art-Net port-address RDM uses, -1 when the node has none
 	Source   string `json:"source"`   // what feeds the port, e.g. "sACN U1"
 	Count    int    `json:"count"`    // UIDs the node lists for the port (-1 unknown)
+	lines    int    // an Art-Net node's DMX ports at the address (rdm_node.go)
 }
 
 // rdmFixture is one RDM device on a port.
@@ -175,42 +176,36 @@ func setPortRDM(ip string, port int, on bool) error {
 }
 
 // readFixtures lists the RDM devices on one port with their settings: over
-// Art-Net when it can, else from what the node has overheard.
-func readFixtures(ip string, port int) (*rdmRead, error) {
-	pa, err := rdmTarget(ip, port)
+// Art-Net when it can, else (a LumiNode) from what the node has overheard.
+func readFixtures(n rdmNode, port int) (*rdmRead, error) {
+	pa, err := n.target(port)
 	if err != nil {
 		return nil, err
 	}
 	out := &rdmRead{Port: port, Universe: int(pa)}
 	ctl, err := rdmController()
 	var fixtures []rdmFixture
-	var others []int
 	if err == nil {
-		others, err = sharingPorts(ip, port, pa)
-	}
-	if err == nil {
-		var tables []artnet.TodTable
-		if tables, err = ctl.TodTables(ip, pa, 1+len(others), todWait); err == nil {
-			var uids []artnet.UID
-			if len(others) == 0 {
-				uids = soloPortFixtures(ip, port, tables)
-			} else {
-				uids, out.Note, err = sharedPortFixtures(ip, port, others, tables)
+		var uids []artnet.UID
+		if uids, out.Note, err = n.fixtureUIDs(ctl, port, pa); err == nil {
+			fixtures = make([]rdmFixture, 0, len(uids))
+			for _, u := range uids {
+				fixtures = append(fixtures, readFixture(ctl, n.ip, pa, u))
 			}
-			if err == nil {
-				fixtures = make([]rdmFixture, 0, len(uids))
-				for _, u := range uids {
-					fixtures = append(fixtures, readFixture(ctl, ip, pa, u))
-				}
-				out.Source = "artnet"
-			}
+			out.Source = "artnet"
 		}
 	}
 	if artErr := err; artErr != nil {
+		if n.art {
+			if errors.Is(artErr, artnet.ErrNoTod) {
+				return nil, fmt.Errorf("the node did not answer for Art-Net %s: is RDM on for that port?", pa)
+			}
+			return nil, artErr
+		}
 		// Fall back to what the node has overheard (its own discovery, and the
 		// replies to any RDM controller's requests, ours included).
-		luminex.Warnf("RDM port %d on %s over Art-Net: %v; using what the node has overheard", port, ip, artErr)
-		if fixtures, err = overheardFixtures(ip, port); err != nil {
+		luminex.Warnf("RDM port %d on %s over Art-Net: %v; using what the node has overheard", port, n.ip, artErr)
+		if fixtures, err = overheardFixtures(n.ip, port); err != nil {
 			return nil, err
 		}
 		out.Source = "overheard"
@@ -483,7 +478,8 @@ func (e fixtureEdit) check() error {
 // editFixture sends the RDM SETs for an edit, personality first (it can change
 // the footprint), then address, label and identify, and reads the fixture back.
 // The first refusal stops the rest, and the error says what did and did not go.
-func editFixture(ip string, port int, uid string, e fixtureEdit) (rdmFixture, error) {
+func editFixture(n rdmNode, port int, uid string, e fixtureEdit) (rdmFixture, error) {
+	ip := n.ip
 	if err := e.check(); err != nil {
 		return rdmFixture{}, err
 	}
@@ -491,11 +487,11 @@ func editFixture(ip string, port int, uid string, e fixtureEdit) (rdmFixture, er
 	if err != nil {
 		return rdmFixture{}, err
 	}
-	pa, err := rdmTarget(ip, port)
+	pa, err := n.target(port)
 	if err != nil {
 		return rdmFixture{}, err
 	}
-	if err := checkFixturePort(ip, port, pa, u); err != nil {
+	if err := n.checkPort(port, pa, u); err != nil {
 		return rdmFixture{}, err
 	}
 	ctl, err := rdmController()
@@ -593,12 +589,13 @@ type rdmPersonality struct {
 }
 
 // fixturePersonalities reads every personality's description (one GET each).
-func fixturePersonalities(ip string, port int, uid string) ([]rdmPersonality, error) {
+func fixturePersonalities(n rdmNode, port int, uid string) ([]rdmPersonality, error) {
+	ip := n.ip
 	u, err := artnet.ParseUID(uid)
 	if err != nil {
 		return nil, err
 	}
-	pa, err := rdmTarget(ip, port)
+	pa, err := n.target(port)
 	if err != nil {
 		return nil, err
 	}
@@ -704,35 +701,68 @@ func artnetState() obj {
 
 func portParam(w http.ResponseWriter, r *http.Request) int {
 	p, err := strconv.Atoi(r.PathValue("port"))
-	if err != nil || p < 1 || p > 64 {
+	if err != nil || p < 1 || p > 1024 {
 		fail(w, 400, fmt.Errorf("bad DMX port %q", r.PathValue("port")))
 		return 0
 	}
 	return p
 }
 
+// nodeParam is the node a request is for: a LumiNode at /api/node/<ip>/..., any
+// other Art-Net node at /api/artnode/<ip>/.... It writes 400 and returns false
+// when the address is bad.
+func nodeParam(w http.ResponseWriter, r *http.Request, art bool) (rdmNode, bool) {
+	ip := ipParam(w, r)
+	return rdmNode{ip: ip, art: art}, ip != ""
+}
+
+// nodePortParam is nodeParam and the {port}.
+func nodePortParam(w http.ResponseWriter, r *http.Request, art bool) (rdmNode, int, bool) {
+	n, good := nodeParam(w, r, art)
+	if !good {
+		return n, 0, false
+	}
+	port := portParam(w, r)
+	return n, port, port != 0
+}
+
+// registerRDMRoutes serves the RDM tab for LumiNodes (/api/node/...) and for
+// other makers' Art-Net nodes (/api/artnode/...), the same requests for both.
 func registerRDMRoutes(handle func(string, http.HandlerFunc)) {
-	registerRDMParamRoutes(handle)
-	handle("GET /api/node/{ip}/rdm", func(w http.ResponseWriter, r *http.Request) {
-		ip := ipParam(w, r)
-		if ip == "" {
+	for _, art := range []bool{false, true} {
+		base := "/api/node/{ip}/rdm"
+		if art {
+			base = "/api/artnode/{ip}/rdm"
+		}
+		registerRDMRoutesAt(handle, base, art)
+		registerRDMParamRoutes(handle, base, art)
+	}
+}
+
+func registerRDMRoutesAt(handle func(string, http.HandlerFunc), base string, art bool) {
+	handle("GET "+base, func(w http.ResponseWriter, r *http.Request) {
+		n, good := nodeParam(w, r, art)
+		if !good {
 			return
 		}
-		ports, err := rdmPorts(ip)
+		ports, err := n.ports()
 		if err != nil {
-			deviceFail(w, "RDM ports "+ip, err)
+			deviceFail(w, "RDM ports "+n.ip, err)
 			return
 		}
-		rdmStorePorts(ip, ports)
-		ok(w, obj{"ports": ports, "artnet": artnetState(), "dryRun": luminex.DryRun, "state": rdmSnapshot(ip)})
+		rdmStorePorts(n.key(), ports)
+		out := obj{"ports": ports, "artnet": artnetState(), "dryRun": luminex.DryRun, "state": rdmSnapshot(n.key())}
+		if art {
+			artNodes.Lock()
+			out["node"] = artNodes.m[n.ip]
+			artNodes.Unlock()
+		}
+		ok(w, out)
 	})
 
-	handle("PUT /api/node/{ip}/rdm/{port}", func(w http.ResponseWriter, r *http.Request) {
-		ip, port := ipParam(w, r), 0
-		if ip == "" {
-			return
-		}
-		if port = portParam(w, r); port == 0 {
+	handle("PUT "+base+"/{port}", func(w http.ResponseWriter, r *http.Request) {
+		n, port, good := nodePortParam(w, r, art)
+		if !good {
 			return
 		}
 		var body struct {
@@ -742,71 +772,59 @@ func registerRDMRoutes(handle func(string, http.HandlerFunc)) {
 			fail(w, 400, errors.New(`send {"on": true} or {"on": false}`))
 			return
 		}
-		rdmStoreBusy(ip, port, map[bool]string{true: "Turning RDM on…", false: "Turning RDM off…"}[*body.On])
-		err := setPortRDM(ip, port, *body.On)
-		rdmStoreBusy(ip, port, "")
-		if err != nil {
-			deviceFail(w, "RDM on/off "+ip, err)
+		if art {
+			fail(w, 400, n.setRDM(port, *body.On))
 			return
 		}
-		ports, err := rdmPorts(ip)
+		rdmStoreBusy(n.key(), port, map[bool]string{true: "Turning RDM on…", false: "Turning RDM off…"}[*body.On])
+		err := n.setRDM(port, *body.On)
+		rdmStoreBusy(n.key(), port, "")
 		if err != nil {
-			deviceFail(w, "RDM ports "+ip, err)
+			deviceFail(w, "RDM on/off "+n.ip, err)
 			return
 		}
-		rdmStorePorts(ip, ports)
+		ports, err := n.ports()
+		if err != nil {
+			deviceFail(w, "RDM ports "+n.ip, err)
+			return
+		}
+		rdmStorePorts(n.key(), ports)
 		ok(w, obj{"ports": ports, "artnet": artnetState(), "dryRun": luminex.DryRun})
 	})
 
 	// Which fixtures the node has found on a port so far: the page asks this while
 	// the node searches and reads once the list has changed and settled, since a
 	// search takes several seconds (9-14 s for 14-18 fixtures on a real line).
-	handle("GET /api/node/{ip}/rdm/{port}/found", func(w http.ResponseWriter, r *http.Request) {
-		ip, port := ipParam(w, r), 0
-		if ip == "" {
+	handle("GET "+base+"/{port}/found", func(w http.ResponseWriter, r *http.Request) {
+		n, port, good := nodePortParam(w, r, art)
+		if !good {
 			return
 		}
-		if port = portParam(w, r); port == 0 {
-			return
-		}
-		uids, err := connectedUIDs(ip, port)
+		uids, err := n.found(port)
 		if err != nil {
-			deviceFail(w, "RDM found "+ip, err)
+			deviceFail(w, "RDM found "+n.ip, err)
 			return
 		}
 		sort.Strings(uids)
-		rdmStoreCount(ip, port, len(uids))
+		rdmStoreCount(n.key(), port, len(uids))
 		ok(w, obj{"count": len(uids), "uids": uids})
 	})
 
-	handle("POST /api/node/{ip}/rdm/{port}/discovery", func(w http.ResponseWriter, r *http.Request) {
-		ip, port := ipParam(w, r), 0
-		if ip == "" {
+	handle("POST "+base+"/{port}/discovery", func(w http.ResponseWriter, r *http.Request) {
+		n, port, good := nodePortParam(w, r, art)
+		if !good {
 			return
 		}
-		if port = portParam(w, r); port == 0 {
-			return
-		}
-		// The node wants a JSON body, even an empty one: without it a LumiNode 12 (v2.9.1) answers 415.
-		_, err := lumiDo("POST", ip, fmt.Sprintf("/api/dmx/ports/%d/force_discovery", port-1), obj{})
-		if noSuchPath(err) {
-			// Firmware v2.6.3 has this request at /api/dmx/<port>/force_discovery (its own /api/doc, 27 Nov 2026).
-			// The port number is taken to be 0-based there too, like its /api/rdm/<port>/connected_devices.
-			_, err = lumiDo("POST", ip, fmt.Sprintf("/api/dmx/%d/force_discovery", port-1), obj{})
-		}
-		if err != nil {
-			deviceFail(w, "RDM discovery "+ip, err)
+		if err := n.discover(port); err != nil {
+			deviceFail(w, "RDM discovery "+n.ip, err)
 			return
 		}
 		ok(w, nil)
 	})
 
-	handle("POST /api/node/{ip}/rdm/{port}/fixture/{uid}", func(w http.ResponseWriter, r *http.Request) {
-		ip, port := ipParam(w, r), 0
-		if ip == "" {
-			return
-		}
-		if port = portParam(w, r); port == 0 {
+	handle("POST "+base+"/{port}/fixture/{uid}", func(w http.ResponseWriter, r *http.Request) {
+		n, port, good := nodePortParam(w, r, art)
+		if !good {
 			return
 		}
 		var e fixtureEdit
@@ -818,51 +836,45 @@ func registerRDMRoutes(handle func(string, http.HandlerFunc)) {
 			fail(w, 400, err)
 			return
 		}
-		f, err := editFixture(ip, port, r.PathValue("uid"), e)
+		f, err := editFixture(n, port, r.PathValue("uid"), e)
 		if err != nil {
-			deviceFail(w, "RDM edit "+ip, err)
+			deviceFail(w, "RDM edit "+n.ip, err)
 			return
 		}
 		stored := f
 		if luminex.DryRun && e.Identify != nil && f.Partial {
 			stored.Identify = *e.Identify // not sent: shown as asked, as the page always did, so Follow ID settles
 		}
-		rdmStoreFixture(ip, port, stored)
+		rdmStoreFixture(n.key(), port, stored)
 		ok(w, obj{"fixture": f, "dryRun": luminex.DryRun})
 	})
 
-	handle("GET /api/node/{ip}/rdm/{port}/fixture/{uid}/personalities", func(w http.ResponseWriter, r *http.Request) {
-		ip, port := ipParam(w, r), 0
-		if ip == "" {
+	handle("GET "+base+"/{port}/fixture/{uid}/personalities", func(w http.ResponseWriter, r *http.Request) {
+		n, port, good := nodePortParam(w, r, art)
+		if !good {
 			return
 		}
-		if port = portParam(w, r); port == 0 {
-			return
-		}
-		list, err := fixturePersonalities(ip, port, r.PathValue("uid"))
+		list, err := fixturePersonalities(n, port, r.PathValue("uid"))
 		if err != nil {
-			deviceFail(w, "RDM personalities "+ip, err)
+			deviceFail(w, "RDM personalities "+n.ip, err)
 			return
 		}
 		ok(w, obj{"personalities": list})
 	})
 
-	handle("GET /api/node/{ip}/rdm/{port}/fixtures", func(w http.ResponseWriter, r *http.Request) {
-		ip, port := ipParam(w, r), 0
-		if ip == "" {
+	handle("GET "+base+"/{port}/fixtures", func(w http.ResponseWriter, r *http.Request) {
+		n, port, good := nodePortParam(w, r, art)
+		if !good {
 			return
 		}
-		if port = portParam(w, r); port == 0 {
-			return
-		}
-		rdmStoreBusy(ip, port, "Reading…")
-		res, err := readFixtures(ip, port)
-		rdmStoreBusy(ip, port, "")
+		rdmStoreBusy(n.key(), port, "Reading…")
+		res, err := readFixtures(n, port)
+		rdmStoreBusy(n.key(), port, "")
 		if err != nil {
-			deviceFail(w, "RDM fixtures "+ip, err)
+			deviceFail(w, "RDM fixtures "+n.ip, err)
 			return
 		}
-		rdmStoreRead(ip, res)
+		rdmStoreRead(n.key(), res)
 		out := obj{"port": res.Port, "universe": res.Universe, "source": res.Source, "at": res.At, "fixtures": res.Fixtures}
 		if res.Note != "" {
 			out["note"] = res.Note
