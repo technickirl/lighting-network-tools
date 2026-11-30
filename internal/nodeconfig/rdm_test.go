@@ -17,10 +17,10 @@ import (
 	"github.com/technickirl/lighting-network-tools/internal/luminex"
 )
 
-// rdmNode is a LumiNode with two DMX ports: port 1 an output fed by sACN U1,
+// fakeLumiRDM is a LumiNode with two DMX ports: port 1 an output fed by sACN U1,
 // port 2 idle. Turning rdm on sets rdm_universe to the input's universe, as a
 // real LumiNode 12 (v2.9.1) did.
-type rdmNode struct {
+type fakeLumiRDM struct {
 	mu    sync.Mutex
 	ios   []obj
 	puts  []string
@@ -29,7 +29,7 @@ type rdmNode struct {
 	port2 []string // what the node lists for port 2
 }
 
-func (n *rdmNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (n *fakeLumiRDM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
@@ -92,9 +92,9 @@ func (n *rdmNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func hx(b byte) string { return string("0123456789ABCDEF"[b>>4]) + string("0123456789ABCDEF"[b&15]) }
 
-func newRDMNode(t *testing.T) (*rdmNode, *httptest.Server) {
+func newRDMNode(t *testing.T) (*fakeLumiRDM, *httptest.Server) {
 	t.Helper()
-	n := &rdmNode{ios: []obj{
+	n := &fakeLumiRDM{ios: []obj{
 		{"io_class": "sacn", "id": float64(0), "io_type": "input", "universe": float64(1)},
 		{"io_class": "dmx", "name": "Port 1", "id": float64(100000), "io_type": "output", "port_number": float64(0), "rdm": false,
 			"interweaving": true, "adaptive_discovery": false, "rdm_universe": float64(-1), "follow": false, "backup": false,

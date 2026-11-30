@@ -130,8 +130,8 @@ func slotChannels(footprint int, slots []artnet.Slot, names map[int]string) []rd
 }
 
 // fixtureSlots asks a fixture what its channels are. An error means it told us nothing.
-func fixtureSlots(ip string, port int, uid string) ([]rdmSlot, error) {
-	r, err := openFixture(ip, port, uid)
+func fixtureSlots(n rdmNode, port int, uid string) ([]rdmSlot, error) {
+	r, err := openFixture(n, port, uid)
 	if err != nil {
 		return nil, err
 	}

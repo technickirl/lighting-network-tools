@@ -22,6 +22,11 @@ Some entries name this tool's predecessors: the separate Reset tool, IP Setup an
   unicast ArtPoll on 12 Nov 2026 (its reply is in `internal/artnet`'s tests); no other
   maker's node has been polled yet, so their replies' fields (firmware, MAC, status) are
   as the Art-Net 4 spec says, not as seen.
+- RDM on other makers' Art-Net nodes (29 Nov 2026): fakes only. Unchecked on a real one: that it
+  answers a unicast ArtPoll, ArtTodRequest and ArtRdm sent straight to its address, how it numbers its
+  replies (BindIndex) and ports, whether it sets Art-Net 4's per-port RDM-disabled flag (GoodOutputB
+  bit 7; a LumiNode 12 on v2.9.1 sent 0 there with RDM on), and how long its search takes after an
+  ArtTodControl flush.
   RDM reads through the pages were used live on 12 Nov 2026 (see Device facts).
 - The RDM tab's READDRESS… batch action (17 Nov 2026): fakes only. Its factory reset with KEEP ADDRESS worked on real
   fixtures (Nick, 1.7.0, 17 Nov 2026).

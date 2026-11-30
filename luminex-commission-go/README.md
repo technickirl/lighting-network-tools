@@ -366,9 +366,29 @@ added this way yet.
 
 Under the device list in All devices and in Address & reset: nodes from any maker (MA,
 ETC, ELC, Swisson, DMXking, ...) that answer an ArtPoll, with their name, maker, address,
-MAC, universes, whether they do RDM, firmware and their own status line. Read-only: the
-page offers nothing to change on them. Luminex devices answer too; those already in the
+MAC, universes, whether they do RDM, firmware and their own status line. Nothing on the
+node itself can be changed from here. Luminex devices answer too; those already in the
 device list are counted, not repeated. A node sharing its address with another is marked.
+
+**RDM** on a node's row opens it in the Node view with two tabs: Device (what its
+ArtPollReply says) and RDM, the same RDM tab as a LumiNode's (tiles and table, the fixture
+page, identify, Follow ID, address, label and personality edits, batch actions,
+Rediscover, CSV). The other tabs are disabled. Everything goes over Art-Net: the node's
+ports and their universes come from its ArtPollReply, the fixtures from ArtTodRequest and
+ArtRdm, and Rediscover is an ArtTodControl flush. The differences from a LumiNode:
+
+- RDM is turned on and off at the node itself. The tab shows what the node says (Art-Net
+  4's per-port "RDM disabled" flag; an older node never sets it, so its ports show on).
+- A row is a universe, not a port: ports sending the same universe are one row ("Ports 1
+  and 2"), since every RDM request to the universe goes out on all of their lines and the
+  replies cannot be told apart. Ports are numbered in the order the node lists them.
+- There is no fallback to what the node has overheard: if the node does not answer over
+  Art-Net, the read fails with the reason.
+- A node that shares its address with another gets no RDM button.
+
+These nodes are also in the Fixtures view. Patch there is disabled for them, because a
+node does not say which sACN universe feeds a port. Under `DRY_RUN` the RDM SETs and the
+flush are logged, not sent; the reads still go out.
 
 **Find Art-Net nodes** sends the first poll. It needs this computer's Art-Net port (UDP
 6454), so other Art-Net software on the same computer (a console's offline editor, say)

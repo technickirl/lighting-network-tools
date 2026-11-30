@@ -37,19 +37,21 @@ var rdmStore = struct {
 }{m: map[string]*rdmNodeState{}}
 
 // rdmChange changes a node's state under the lock and pushes the result to
-// every page that has the node open.
-func rdmChange(ip string, fn func(s *rdmNodeState)) {
+// every page that has the node open. key is the node's address, or
+// "artnet:<address>" for another maker's Art-Net node (rdmNode.key).
+func rdmChange(key string, fn func(s *rdmNodeState)) {
 	rdmStore.Lock()
-	s := rdmStore.m[ip]
+	s := rdmStore.m[key]
 	if s == nil {
 		s = &rdmNodeState{Read: map[int]*rdmRead{}, Busy: map[int]string{}}
-		rdmStore.m[ip] = s
+		rdmStore.m[key] = s
 	}
 	fn(s)
 	s.Rev++
 	snap := s.copy()
 	rdmStore.Unlock()
-	pushTo(ip, obj{"type": "rdm", "ip": ip, "rdm": snap})
+	ip, art := splitKey(key)
+	pushTo(key, obj{"type": "rdm", "ip": ip, "artnet": art, "rdm": snap})
 }
 
 // copy is deep enough that the snapshot can be encoded after the lock is released.
@@ -77,12 +79,14 @@ func rdmSnapshot(ip string) *rdmNodeState {
 	return &rdmNodeState{Read: map[int]*rdmRead{}, Busy: map[int]string{}}
 }
 
-// rdmStorePorts records the DMX ports as just read; a port with RDM off loses its fixtures.
-func rdmStorePorts(ip string, ports []rdmPort) {
-	rdmChange(ip, func(s *rdmNodeState) {
+// rdmStorePorts records the DMX ports as just read. A port with RDM off loses
+// its fixtures, and so does one whose universe has changed since they were read:
+// they were read at the old one.
+func rdmStorePorts(key string, ports []rdmPort) {
+	rdmChange(key, func(s *rdmNodeState) {
 		s.Ports = ports
 		for _, p := range ports {
-			if !p.RDM {
+			if r := s.Read[p.Port]; r != nil && (!p.RDM || r.Universe != p.Universe) {
 				delete(s.Read, p.Port)
 			}
 		}
@@ -165,7 +169,7 @@ func rdmStoreFixture(ip string, port int, f rdmFixture) {
 	})
 }
 
-// pushTo sends msg to every page subscribed to ip on /api/live.
+// pushTo sends msg to every page subscribed to key on /api/live.
 func pushTo(ip string, msg obj) {
 	pollers.Lock()
 	p := pollers.m[ip]

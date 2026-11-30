@@ -60,7 +60,7 @@ func TestPollReplyPacketRoundTrip(t *testing.T) {
 	want := PollReply{IP: net.IPv4(10, 1, 2, 3).To4(), BindIndex: 2, ShortName: "Node A", LongName: "Fake 8 port node",
 		Report: "#0001 [12] OK", RDM: true, Firmware: 0x0105, OEM: 0x1234, ESTA: 0x4D41, MAC: "02:00:00:00:00:01",
 		DHCP: true, Ports: []PollPort{
-			{Output: true, Address: 0x0123, Sending: true}, {Output: true, Address: 0x0124, SACN: true}, {Input: true, Address: 0x0125}}}
+			{Output: true, Address: 0x0123, Sending: true}, {Output: true, Address: 0x0124, SACN: true, RDMOff: true}, {Input: true, Address: 0x0125}}}
 	got, err := ParsePollReply(PollReplyPacket(want))
 	if err != nil {
 		t.Fatal(err)

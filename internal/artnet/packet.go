@@ -29,6 +29,7 @@ const (
 	OpPollReply uint16 = 0x2100
 	OpTodReq    uint16 = 0x8000
 	OpTodData   uint16 = 0x8100
+	OpTodCtl    uint16 = 0x8200
 	OpRdm       uint16 = 0x8300
 )
 
@@ -88,6 +89,7 @@ type PollPort struct {
 	Address PortAddress // the output address (SwOut)
 	Sending bool        // GoodOutputA bit 7: data is being output
 	SACN    bool        // GoodOutputA bit 0: the output is fed by sACN
+	RDMOff  bool        // GoodOutputB bit 7: RDM is disabled on the port (Art-Net 4; an older node sends 0)
 }
 
 // ParsePollReply decodes an ArtPollReply.
@@ -131,6 +133,7 @@ func ParsePollReply(b []byte) (PollReply, error) {
 			Address: PortAddress(uint16(b[18]&0x7F)<<8 | uint16(b[19]&0x0F)<<4 | uint16(b[190+i]&0x0F)),
 			Sending: b[182+i]&0x80 != 0,
 			SACN:    b[182+i]&0x01 != 0,
+			RDMOff:  len(b) > 216 && b[213+i]&0x80 != 0,
 		})
 	}
 	return r, nil
@@ -176,6 +179,9 @@ func PollReplyPacket(r PollReply) []byte {
 			b[182+i] |= 0x01
 		}
 		b[190+i] = byte(p.Address) & 0x0F
+		if p.RDMOff {
+			b[213+i] |= 0x80
+		}
 	}
 	b[200] = r.Style
 	if mac, err := net.ParseMAC(r.MAC); err == nil && len(mac) == 6 {
@@ -206,6 +212,18 @@ func TodRequestPacket(pa PortAddress) []byte {
 	body[13] = 1        // one address
 	body[14] = pa.addr()
 	return packet(OpTodReq, body)
+}
+
+// TodFlushPacket is an ArtTodControl with AtcFlush: the node forgets the
+// devices it has found at the port-address and searches the line again, then
+// sends its new table as ArtTodData.
+func TodFlushPacket(pa PortAddress) []byte {
+	body := make([]byte, 14)
+	body[1] = protVer
+	body[11] = pa.net() // after ProtVer (2), Filler1-2 (2), Spare1-7 (7)
+	body[12] = 0x01     // AtcFlush
+	body[13] = pa.addr()
+	return packet(OpTodCtl, body)
 }
 
 // TodData is one ArtTodData packet: a block of the device table for a port.

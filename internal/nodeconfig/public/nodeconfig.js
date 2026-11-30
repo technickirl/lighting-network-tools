@@ -2,6 +2,9 @@
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let currentIp  = null;
+// ncArt: the open node is another maker's Art-Net node, not a LumiNode. Only its
+// Device and RDM tabs work; its RDM requests go to /api/artnode/<ip>/rdm....
+let ncArt      = false;
 let ws         = null;
 let ioFilter   = { cls: 'all', use: 'all', internal: false };
 let lastSnap   = {};
@@ -86,7 +89,7 @@ function syncIoFilterButtons() {
 }
 
 // ── Connect ────────────────────────────────────────────────────────────────────
-nc$('btn-refresh').onclick = () => currentIp && loadNode(currentIp);
+nc$('btn-refresh').onclick = () => currentIp && (ncArt ? rdmLoad() : loadNode(currentIp));
 
 function clearDisplays() {
   const empty = msg => `<div class="empty"><div class="icon">◈</div><p>${msg}</p></div>`;
@@ -511,8 +514,8 @@ function startWS(addr, again = false) {
   const me = ws = new WebSocket(`${proto}://${location.host}/api/live`);
   ws.onopen = () => {
     if (again) checkAppVersion();
-    ws.send(JSON.stringify({ type: 'subscribe', ip: addr }));
-    ['live-pb','live-io','live-dmx'].forEach(id => nc$(`${id}`).style.display = 'inline-flex');
+    ws.send(JSON.stringify({ type: 'subscribe', ip: addr, artnet: ncArt }));
+    if (!ncArt) ['live-pb','live-io','live-dmx'].forEach(id => nc$(`${id}`).style.display = 'inline-flex');
   };
   ws.onmessage = e => {
     try {
@@ -524,7 +527,7 @@ function startWS(addr, again = false) {
         setStatus('err');
         return;
       }
-      if (m.type === 'rdm') { if (m.ip === currentIp && rdm.ip === m.ip) rdmApplyShared(m.rdm); return; }
+      if (m.type === 'rdm') { if (m.ip === currentIp && rdm.ip === m.ip && !!m.artnet === ncArt) rdmApplyShared(m.rdm); return; }
       if (m.type !== 'update') return;
       // Successful update — ensure status shows online
       if (m.ip === currentIp) setStatus('on');
@@ -1180,6 +1183,9 @@ document.querySelectorAll('.tab').forEach(t => {
 let rdm = { ip: null, ports: [], artnet: null, dry: false, read: {}, busy: {}, confirm: null, edit: null, fxBusy: {},
   sel: null, panel: null, pick: null, batch: null, fxStatus: {}, view: 'tiles' };
 
+// rdmApi is where the open node's RDM requests go.
+function rdmApi(ip) { return (ncArt ? '/api/artnode/' : '/api/node/') + ip; }
+
 function rdmReset(msg) {
   if (typeof rdmFollowRelease === 'function') rdmFollowRelease(); // IDs Follow ID turned on go off before the state goes
   rdm = { ip: null, ports: [], artnet: null, dry: false, read: {}, busy: {}, confirm: null, edit: null, fxBusy: {},
@@ -1197,12 +1203,15 @@ async function rdmLoad() {
   const ip = currentIp;
   if (rdm.ip !== ip) { rdmReset('Reading DMX ports…'); rdm.ip = ip; }
   try {
-    const d = await call(`/api/node/${ip}/rdm`);
+    const d = await call(`${rdmApi(ip)}/rdm`);
     if (ip !== currentIp) return;
+    if (ncArt) ncArtShow(d.node, ip);
     rdmApply(d);
     if (d.state) rdmApplyShared(d.state);
   } catch (e) {
-    if (ip === currentIp) rdmPaint(nc$('rdm-body'), `<div class="empty"><div class="icon">✳</div><p>Cannot read RDM: ${esc(e.message)}</p></div>`);
+    if (ip !== currentIp) return;
+    if (ncArt) { setStatus('err'); nc$('overview-body').innerHTML = `<div class="empty"><div class="icon">◈</div><p>${esc(ip)} did not answer: ${esc(e.message)}</p></div>`; }
+    rdmPaint(nc$('rdm-body'), `<div class="empty"><div class="icon">✳</div><p>Cannot read RDM: ${esc(e.message)}</p></div>`);
     return;
   }
   rdmAutoRead(ip);
@@ -1254,7 +1263,8 @@ function rdmApply(d) {
   rdm.ports = d.ports || [];
   rdm.artnet = d.artnet;
   rdm.dry = !!d.dryRun;
-  rdm.ports.forEach(p => { if (!p.rdm) delete rdm.read[p.port]; });
+  // A read is dropped when RDM went off, or the port's universe changed since (it was read at the old one).
+  rdm.ports.forEach(p => { const r = rdm.read[p.port]; if (r && (!p.rdm || r.universe !== p.universe)) delete rdm.read[p.port]; });
   renderRdm();
 }
 
@@ -1319,8 +1329,10 @@ function rdmPortHtml(p) {
     : '';
   // The tick box is the port's RDM state: ticked is on. Unticking turns it off at
   // once; ticking asks first (below), as discovery can make older fixtures flicker.
-  const tickWhy = busy ? busy : !output && !p.rdm ? notOut : p.rdm ? 'RDM is on. Untick to stop RDM on this port; DMX carries on' : 'RDM is off. Tick to start RDM on this port';
-  const tick = `<label class="rdm-tick${p.rdm ? ' on' : ''}" title="${esc(tickWhy)}"><input type="checkbox" ${p.rdm ? 'checked' : ''} ${busy || (!output && !p.rdm) ? 'disabled' : ''}
+  // Another maker's node turns RDM on and off itself: the box only shows what it says.
+  const tickWhy = ncArt ? `The node says RDM is ${p.rdm ? 'on' : 'off'} here. Turn it on or off at the node itself, then press Refresh`
+    : busy ? busy : !output && !p.rdm ? notOut : p.rdm ? 'RDM is on. Untick to stop RDM on this port; DMX carries on' : 'RDM is off. Tick to start RDM on this port';
+  const tick = `<label class="rdm-tick${p.rdm ? ' on' : ''}" title="${esc(tickWhy)}"><input type="checkbox" ${p.rdm ? 'checked' : ''} ${ncArt || busy || (!output && !p.rdm) ? 'disabled' : ''}
       onchange="this.checked ? rdmAskOn(${p.port}) : rdmSet(${p.port}, false)">RDM</label>`;
   const confirm = rdm.confirm === p.port && !p.rdm ? `<div class="rdm-confirm">
       <span>Turning RDM on starts fixture discovery on DMX port ${p.port}. DMX keeps flowing, but some older fixtures can flicker while discovery runs.</span>
@@ -1333,10 +1345,12 @@ function rdmPortHtml(p) {
     body += `<div class="rdm-note${res.source === 'overheard' ? ' warn' : ''}">${res.source === 'overheard' ? esc(res.note) + ' · ' : ''}Art-Net ${esc(rdmUniverseText(res.universe))} · read ${res.at.toLocaleTimeString()}</div>`;
   } else if (p.rdm && p.universe < 0) {
     body = `<div class="rdm-note warn">The node gives this port no RDM universe. Does the port have an input?</div>`;
+  } else if (ncArt && !p.rdm) {
+    body = `<div class="rdm-note">The node says RDM is off on this port. Turn it on at the node itself (its own menu or web page), then press Refresh.</div>`;
   }
   return `<div class="rdm-port${p.rdm ? '' : ' off'}${!res ? ' empty-port' : ''}">
     <div class="rdm-head">
-      <span class="rdm-title">PORT ${p.port}</span>
+      <span class="rdm-title">${ncArt ? esc((p.name || 'Port ' + p.port).toUpperCase()) : 'PORT ' + p.port}</span>
       <span class="rdm-src">${esc(p.source || (output ? 'no input' : p.ioType.toUpperCase()))}</span>
       ${tick}
       <span class="rdm-count">${esc(count)}</span>
@@ -1468,7 +1482,7 @@ async function rdmEditOpen(port, uid) {
   renderRdm();
   const ip = currentIp;
   try {
-    const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(uid)}/personalities`);
+    const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(uid)}/personalities`);
     if (rdm.edit && rdm.edit.uid === uid) { rdm.edit.personalities = d.personalities; renderRdm(); }
   } catch (e) {
     if (rdm.edit && rdm.edit.uid === uid) { rdm.edit.persError = e.message; renderRdm(); }
@@ -1518,7 +1532,7 @@ async function rdmSend(port, f, body) {
   renderRdm();
   let sent = false;
   try {
-    const d = await call(`/api/node/${ip}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', body);
+    const d = await call(`${rdmApi(ip)}/rdm/${port}/fixture/${encodeURIComponent(f.uid)}`, 'POST', body);
     if (ip !== currentIp) return false;
     rdmReplace(port, d.fixture);
     const what = Object.keys(body).map(k => k === 'identify' ? `identify ${body.identify ? 'on' : 'off'}` : k === 'start' ? `address ${body.start}` : `${k} ${body[k]}`).join(', ');
@@ -1541,7 +1555,7 @@ async function rdmSet(port, on) {
   rdm.busy[port] = on ? 'Turning RDM on…' : 'Turning RDM off…';
   renderRdm();
   try {
-    const d = await call(`/api/node/${ip}/rdm/${port}`, 'PUT', { on });
+    const d = await call(`${rdmApi(ip)}/rdm/${port}`, 'PUT', { on });
     if (ip !== currentIp) return;
     delete rdm.busy[port];
     // The node lists nothing until its search is done: say so from the start,
@@ -1570,7 +1584,7 @@ async function rdmWaitFound(port, minMs) {
     await new Promise(r => setTimeout(r, 1500));
     if (ip !== currentIp) return false;
     let n = null;
-    try { n = (await call(`/api/node/${ip}/rdm/${port}/found`)).count; } catch (_) {}
+    try { n = (await call(`${rdmApi(ip)}/rdm/${port}/found`)).count; } catch (_) {}
     if (n != null) {
       rdmSetCount(port, n);
       rdm.busy[port] = n ? `Searching… ${n} found` : 'Searching…'; // the node lists none until its search is done
@@ -1597,7 +1611,7 @@ async function rdmWaitRediscover(port, before, limitMs) {
     await new Promise(r => setTimeout(r, 1500));
     if (ip !== currentIp) return false;
     let d = null;
-    try { d = await call(`/api/node/${ip}/rdm/${port}/found`); } catch (_) {}
+    try { d = await call(`${rdmApi(ip)}/rdm/${port}/found`); } catch (_) {}
     if (d) {
       const now = (d.uids || []).join(','), left = Math.max(0, Math.ceil((limitMs - (Date.now() - start)) / 1000));
       if (now !== was) changed = true;
@@ -1625,7 +1639,7 @@ async function rdmRead(port) {
   rdm.busy[port] = 'Reading…';
   renderRdm();
   try {
-    const d = await call(`/api/node/${ip}/rdm/${port}/fixtures`);
+    const d = await call(`${rdmApi(ip)}/rdm/${port}/fixtures`);
     if (ip !== currentIp) return;
     rdm.read[port] = { ...d, at: new Date() };
     if (rdm.edit && rdm.edit.port === port) rdm.edit = null;
@@ -1646,8 +1660,8 @@ async function rdmDiscover(port) {
   renderRdm();
   let before = [];
   try {
-    before = (await call(`/api/node/${ip}/rdm/${port}/found`)).uids || [];
-    await call(`/api/node/${ip}/rdm/${port}/discovery`, 'POST');
+    before = (await call(`${rdmApi(ip)}/rdm/${port}/found`)).uids || [];
+    await call(`${rdmApi(ip)}/rdm/${port}/discovery`, 'POST');
   } catch (e) {
     toast(`Port ${port}: ${e.message}`, true);
     delete rdm.busy[port];
@@ -1786,6 +1800,7 @@ try {
 // that is already open does nothing, so what is on the page stays; one that did
 // not answer is tried again.
 function ncOpen(ip, id) {
+  if (ncArt) { ncArtMode(false); clearDisplays(); currentIp = null; }
   if (ip === currentIp && (id || null) === followId && lastSnap.device) return;
   followId = id || null;
   followIp = ip;
@@ -1793,5 +1808,61 @@ function ncOpen(ip, id) {
   applyLock();
   setBanner('');
   doConnect(ip);
+}
+
+// ncOpenArt shows another maker's Art-Net node: what its ArtPollReply says on
+// the Device tab, and its RDM tab, which works as for a LumiNode except that RDM
+// is turned on and off at the node itself. The LumiNode tabs are disabled.
+function ncOpenArt(ip) {
+  if (ncArt && ip === currentIp) return;
+  followId = null;
+  followIp = null;
+  lockWhy = '';
+  applyLock();
+  setBanner('');
+  clearDisplays();
+  ncArtMode(true);
+  currentIp = ip;
+  setStatus('');
+  nc$('conn-text').textContent = `ART-NET NODE  ${ip}`;
+  nc$('overview-body').innerHTML = `<div class="empty"><div class="icon">◈</div><p>Asking ${esc(ip)}…</p></div>`;
+  nc$('net-body').innerHTML = `<div class="empty"><div class="icon">⌘</div><p>Set this node's name and address at the node itself. This tool changes only LumiNodes and GigaCores.</p></div>`;
+  nc$('btn-refresh').disabled = false;
+  const rdmTab = document.querySelector('.tab[data-tab="rdm"]');
+  if (rdmTab) rdmTab.click();
+  startWS(ip);
+  rdmLoad();
+}
+
+const ART_WHY = "Only on a LumiNode: this is another maker's Art-Net node";
+// ncArtMode turns the LumiNode-only tabs and buttons off (with the reason) or back on.
+function ncArtMode(on) {
+  ncArt = on;
+  document.querySelectorAll('.tab').forEach(t => {
+    if (t.dataset.tab === 'device' || t.dataset.tab === 'rdm') return;
+    t.disabled = on;
+    t.title = on ? ART_WHY : '';
+  });
+  for (const id of ['btn-identify', 'btn-reboot']) {
+    nc$(id).disabled = true; // a LumiNode turns them on once it answers
+    nc$(id).title = on ? ART_WHY : '';
+  }
+}
+
+// ncArtShow fills the Device tab from the node's ArtPollReply.
+function ncArtShow(n, ip) {
+  if (!n) return;
+  setStatus('on');
+  nc$('conn-text').textContent = `ART-NET NODE  ${ip}`;
+  nc$('overview-body').innerHTML = `<div class="grid">
+    ${kcard('Name',         n.shortName)}
+    ${kcard('Long Name',    n.longName)}
+    ${kcard('Maker',        n.maker)}
+    ${kcard('IP Address',   ip, 'hi')}
+    ${kcard('MAC Address',  n.mac)}
+    ${kcard('Firmware',     n.firmware)}
+    ${kcard('RDM',          n.rdm ? 'YES' : 'NO', n.rdm ? 'ok' : '')}
+    ${kcard('Node status',  n.report)}
+  </div>`;
 }
 followDevice();
