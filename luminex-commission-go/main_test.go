@@ -41,6 +41,8 @@ func TestBothPagesAndAPIsOnOneServer(t *testing.T) {
 		{"/configure/nodeconfig.js", 200, "function rdmLoad"},
 		{"/configure/rdm-fixtures.js", 200, "function rdmPanelHtml"},
 		{"/style.css", 200, ".btn-configure"},
+		{"/layout.js", 200, "commission.layout"},
+		{"/", 200, `id="layoutToggle"`},
 		{"/", 200, `id="nodeHost"`},
 		{"/node.js", 200, "function openNode"},
 		{"/configure/node.html", 200, `data-adv="processblocks"`},

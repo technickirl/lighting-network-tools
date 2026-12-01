@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Luminex IP Setup</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/layout.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -236,7 +237,7 @@
         </div>
         <div class="scheme-row">
           <div class="scheme-main">
-            <table class="scheme-table">
+            <table class="scheme-table cards">
               <thead><tr><th>Type</th><th class="col-off">Paired / Sequence</th><th>Third octet</th><th class="col-off">Start</th><th>Name prefix</th><th>Next address</th></tr></thead>
               <tbody id="schemeRows"></tbody>
             </table>
@@ -308,6 +309,13 @@
     <div id="lanBox" class="lan-box hidden">
       <div class="sidebar-header">Other devices <button id="btnLan" class="btn btn-small" disabled title="Reading…">…</button></div>
       <div id="lanBody" class="lan-body"></div>
+    </div>
+    <!-- Each browser remembers its own choice (layout.js). -->
+    <div class="layout-box">
+      <div class="sidebar-header">Page layout
+        <span id="layoutToggle" class="view-toggle"><button type="button" data-layout="auto" title="Phone layout on a narrow screen, desktop layout otherwise">Auto</button><button type="button" data-layout="phone" title="One column, bigger buttons, for a phone">Phone</button><button type="button" data-layout="desktop" title="The full layout, even on a narrow screen">Desktop</button></span>
+      </div>
+      <div id="layoutNote" class="muted"></div>
     </div>
     <div class="sidebar-header">Addressed <button id="btnClearHistory" class="btn btn-small">Clear list</button></div>
     <div id="historyList" class="history-list"></div>

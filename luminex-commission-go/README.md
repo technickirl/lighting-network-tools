@@ -209,6 +209,13 @@ only. **Use random** forgets the saved PIN. It is kept, readable only by you, in
 `lan-pin.json` in the tool's settings folder (`~/Library/Application Support/luminex-commission/` on a
 Mac, `%AppData%\luminex-commission\` on Windows; `LUMINEX_LAN_PIN_FILE` moves it).
 
+**On a phone.** On a screen up to 700 px wide the page switches to a phone layout by itself: one
+column, the right-hand column below the page, the address-numbering, Fixtures and Other Art-Net nodes
+tables as one card per row, and buttons and fields sized for a finger (fields use 16 px text, so iOS
+does not zoom in on them). Nothing is left out. **Page layout** in the right-hand column (below
+Other devices) chooses **Auto**, **Phone** or **Desktop**; each browser remembers its own choice, so a
+tablet can be set to Phone, or a phone to the full layout.
+
 ## Raspberry Pi (headless, starts at boot)
 
 For a Pi 5 (or 4) on 64-bit Raspberry Pi OS with the desktop, [`pi/`](pi/README.md) has a script

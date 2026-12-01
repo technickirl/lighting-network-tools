@@ -402,3 +402,14 @@
   .nc .rdm-side select,.nc .rdm-side input,.nc .rdm-batch select,.nc .rdm-batch input{font-size:16px;padding:7px 8px}
 }
 .nc:has(.rdm-keypad) #toast{bottom:auto;top:84px} /* keep messages off the keypad */
+
+/* Phone layout (html.phone, set by the Commission page's layout.js): rows wrap instead of
+   running off the side, and tables scroll inside their own box. */
+.phone .nc .pb-row{flex-wrap:wrap;row-gap:6px}
+.phone .nc .rdm-view{flex-wrap:wrap}
+.phone .nc .rdm-head{row-gap:8px}
+.phone .nc .tab{min-height:44px}
+.phone .nc .subtabs .btn{min-height:44px}
+.phone .nc .btn.sm{min-height:36px}
+.phone .nc input[type=text],.phone .nc input[type=number],.phone .nc select{font-size:16px}
+.phone .nc .modal-box,.phone .nc .modal{max-width:100vw}
