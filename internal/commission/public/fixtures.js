@@ -173,7 +173,7 @@ function fxTable(fixtures, clashesOnly, n, p) {
   const shown = fixtures.map((f, i) => [f, problems[i]]).filter(([, p]) => !clashesOnly || p.length);
   if (!shown.length) return '';
   // A problem goes on its own line under the fixture: the view is too narrow for a note column.
-  return `<table class="fx-table"><thead><tr><th>Addr</th><th>Ch</th><th>Personality</th><th>Manufacturer</th><th>Model</th><th>Label</th>
+  return `<table class="fx-table cards"><thead><tr><th>Addr</th><th>Ch</th><th>Personality</th><th>Manufacturer</th><th>Model</th><th>Label</th>
     <th>Software</th><th>Sensors</th><th></th></tr></thead><tbody>` + shown.map(([f, p]) => {
     const noPatch = !n ? 'Read the fixtures first' : fxPatching ? `Patching universe ${fxPatching}…` : fxNoPatch(f, universe);
     const end = f.start != null && f.footprint ? f.start + f.footprint - 1 : null;
@@ -181,10 +181,10 @@ function fxTable(fixtures, clashesOnly, n, p) {
     const cls = f.error ? 'fx-err' : p.length ? 'fx-clash' : '';
     return `<tr class="${cls}${p.length ? ' fx-has-why' : ''}" title="UID ${esc(f.uid)}${f.category ? ' · ' + esc(f.category) : ''}">
       <td class="fx-num fx-addr">${f.start != null ? f.start + (end > f.start ? `<span class="muted">–${end}</span>` : '') : '—'}</td>
-      <td class="fx-num">${f.error && !f.footprint ? '—' : f.footprint}</td><td>${pers}</td>
-      <td>${esc(f.manufacturer) || '—'}</td><td>${esc(f.model) || '—'}</td><td>${esc(f.label) || (f.error ? esc(f.uid) : '—')}</td>
-      <td>${esc(f.software) || '—'}</td><td class="fx-num">${f.error ? '—' : f.sensors}</td>
-      <td><button class="btn fx-patch" data-patch-uid="${esc(f.uid)}" data-patch-node="${n ? esc(n.id) : ''}" data-patch-port="${p0 ? p0.port : ''}" ${noPatch ? `disabled title="${noPatch}"` : `title="Add it to the sACN control patch at universe ${universe}, address ${f.start} (${f.footprint} channels). Sends nothing."`}>Patch</button></td></tr>` +
+      <td class="fx-num" data-l="Ch">${f.error && !f.footprint ? '—' : f.footprint}</td><td class="fx-pers">${pers}</td>
+      <td class="fx-maker">${esc(f.manufacturer) || '—'}</td><td class="fx-model">${esc(f.model) || '—'}</td><td data-l="Label">${esc(f.label) || (f.error ? esc(f.uid) : '—')}</td>
+      <td data-l="Software">${esc(f.software) || '—'}</td><td class="fx-num" data-l="Sensors">${f.error ? '—' : f.sensors}</td>
+      <td class="card-act"><button class="btn fx-patch" data-patch-uid="${esc(f.uid)}" data-patch-node="${n ? esc(n.id) : ''}" data-patch-port="${p0 ? p0.port : ''}" ${noPatch ? `disabled title="${noPatch}"` : `title="Add it to the sACN control patch at universe ${universe}, address ${f.start} (${f.footprint} channels). Sends nothing."`}>Patch</button></td></tr>` +
       (p.length ? `<tr class="${cls} fx-why-row"><td></td><td colspan="8" class="fx-why">${esc(p.join('. '))}</td></tr>` : '');
   }).join('') + '</tbody></table>';
 }

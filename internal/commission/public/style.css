@@ -156,7 +156,7 @@ pre.txt { font-size: 10px; white-space: pre-wrap; word-break: break-all; color: 
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 .field input[type=text], .field input[type=password] { font: 14px var(--sans); padding: 8px 10px; background: var(--raised); border: 1px solid var(--border2); border-radius: 4px; color: var(--text); }
 .field.checkbox { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-@media (max-width: 1000px) { .shell { grid-template-columns: 1fr; } .sidebar { border-left: 0; border-top: 1px solid var(--border); } }
+@media (max-width: 1000px) { .shell { grid-template-columns: minmax(0, 1fr); } .sidebar { border-left: 0; border-top: 1px solid var(--border); } }
 
 .mode-row { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 14px; font-weight: 600; }
 .mode-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -499,3 +499,112 @@ span.grp-cell { cursor: default; }
 .artnet-port.sending { color: var(--ok); border-color: #166534; }
 .artnet-report { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artnet-table small.artnet-shared { color: var(--warn); }
+
+/* Page layout setting (layout.js): Auto, Phone or Desktop. */
+.layout-box { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.layout-box .muted:empty { display: none; }
+
+/* Phone layout: html.phone, set by layout.js (Auto on a screen up to 700px wide, or chosen).
+   One column, nothing wider than the screen, tables as cards, and buttons sized for a finger.
+   Nothing is hidden that the desktop layout shows. */
+.phone .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.phone .sidebar { border-left: 0; border-top: 1px solid var(--border); }
+.phone header { flex-wrap: wrap; padding: 8px 12px; gap: 6px 8px; min-height: 48px; }
+.phone .header-rule { display: none; }
+.phone .wordmark { font-size: 14px; letter-spacing: .08em; white-space: normal; }
+.phone #connPill { margin-left: auto; }
+.phone .main { padding: 10px; gap: 12px; }
+.phone .step-head { padding: 10px 12px; flex-wrap: wrap; row-gap: 6px; }
+.phone .step-body { padding: 12px; }
+.phone .banner { font-size: 13px; overflow-wrap: anywhere; }
+
+/* Tabs: the four main tabs share the width; every tab and button is at least 44px tall. */
+.phone .view-tab { flex: 1; padding: 12px 4px; }
+.phone .sub-tab { flex: 1 1 auto; min-height: 44px; }
+.phone .btn { min-height: 44px; }
+.phone .btn-small, .phone .btn-configure, .phone .fx-patch, .phone .link { min-height: 36px; }
+.phone .view-toggle button { min-height: 36px; padding: 0 12px; font-size: 12px; }
+.phone .so-tab, .phone .grp-tab { min-height: 44px; }
+/* 16px text in fields: iOS zooms the page into any smaller field on focus. */
+.phone input[type=text], .phone input[type=number], .phone input[type=password], .phone input:not([type]), .phone select { font-size: 16px; }
+.phone input[type=checkbox], .phone input[type=radio] { width: 20px; height: 20px; }
+
+/* All devices: the row wraps like a tile. */
+.phone .node-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.phone .node-row .device-type { flex: 1; min-width: 0; }
+.phone .node-row .device-name { flex: 0 0 100%; order: 1; white-space: normal; overflow-wrap: anywhere; }
+.phone .node-row .device-ip { flex: 1; order: 1; }
+.phone .node-row .btn-configure { order: 1; }
+.phone .node-row .node-status { flex: 0 0 100%; order: 2; }
+
+/* Address & reset */
+.phone .scheme-row { gap: 14px; }
+.phone .scheme-main { flex-basis: 100%; }
+.phone .opt-box { flex: 1 1 100%; }
+.phone .octet-label input { width: 100px; font-size: 24px; }
+.phone .narrow .device-row .row-actions { width: 100%; max-width: none; margin-left: 0; }
+.phone .add-device input { flex: 1 1 150px; }
+
+/* Tables as cards: no header row; each row is a card, each cell labelled from its data-l. */
+.phone table.cards, .phone table.cards tbody { display: block; width: 100%; }
+.phone table.cards thead { display: none; }
+.phone table.cards tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.phone table.cards td { display: block; padding: 0; border: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.phone table.cards td[data-l]::before { content: attr(data-l); display: block; font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.phone table.cards td.card-act { margin-left: auto; }
+.phone table.cards td:empty { display: none; }
+
+/* Numbering: type on its own line, then its fields. */
+.phone .scheme-table tr { padding: 10px 0; align-items: flex-end; }
+.phone .scheme-table tr:first-child { border-top: 0; }
+.phone .scheme-table td:first-child { flex: 0 0 100%; font-weight: 600; }
+.phone .scheme-table input, .phone .scheme-table select { min-height: 40px; }
+.phone .scheme-table input[data-key], .phone .scheme-table input[data-start] { width: 70px; }
+.phone .scheme-table input[data-prefix] { width: 140px; }
+.phone .scheme-table .new-ip { font-size: 14px; }
+
+/* Other Art-Net nodes: name and button on top. */
+.phone .artnet-table tr { padding: 10px 0; }
+.phone .artnet-table td:first-child { flex: 1 1 60%; }
+.phone .artnet-table td.card-act { order: -1; flex: 0 0 auto; margin-left: 0; }
+.phone .artnet-table td:first-child { order: -2; }
+.phone .artnet-report { max-width: 100%; white-space: normal; }
+
+/* Fixtures: address, model and Patch on the first line, then the rest. */
+.phone .fx-port { overflow-x: visible; }
+.phone .fx-table tr { padding: 10px 12px; }
+.phone .fx-table td.fx-addr { order: -5; font-size: 16px; }
+.phone .fx-table td.fx-model { order: -4; flex: 1; font-weight: 600; font-size: 14px; }
+.phone .fx-table td.card-act { order: -3; }
+.phone .fx-table td.fx-pers { order: -2; flex: 0 0 100%; }
+.phone .fx-table td.fx-maker { order: -1; flex: 0 0 100%; color: var(--muted); margin-top: -4px; }
+.phone .fx-table td.fx-num { text-align: left; }
+.phone .fx-table tr.fx-clash { background: rgba(239, 68, 68, .08); }
+.phone .fx-table tr.fx-clash td { background: none; }
+.phone .fx-table tr.fx-has-why { padding-bottom: 2px; }
+.phone .fx-table tr.fx-why-row { border-top: 0; padding-top: 0; }
+.phone .fx-table td.fx-why { flex: 0 0 100%; }
+
+/* Groups, sACN */
+.phone .grp-name-grid { grid-template-columns: 1fr; }
+.phone .grp-tab-add { margin-left: 0; }
+.phone .sacn-watch input[type=text] { flex: 1 1 160px; width: auto; }
+.phone .so-bar { gap: 10px; }
+.phone .so-bar .btn { flex: 1 1 auto; }
+.phone .so-bar label { flex: 1 1 100%; }
+.phone .so-bar label select, .phone .so-bar label input { flex: 1; min-width: 0; }
+.phone #soPriority { flex: 0 0 80px; }
+.phone .so-tiles { grid-template-columns: 1fr; }
+.phone .so-ch { grid-template-columns: 70px 1fr 34px; min-height: 36px; }
+.phone .so-ch input[type=range] { height: 32px; }
+.phone #soRawLevel { width: 100%; }
+.phone .so-form label { flex: 1 1 100%; }
+.phone .so-form label input[type=text], .phone .so-form label select { flex: 1; min-width: 0; }
+.phone .so-form input.so-num-s, .phone .so-form .so-num { flex: 0 0 76px; }
+.phone .so-edit-table input[data-f=name] { width: 100%; }
+
+/* Pop-ups fill the screen width. */
+.phone .modal-box { width: 100%; max-width: none; padding: 16px; max-height: 92vh; }
+.phone .modal { align-items: flex-end; padding: 0 6px 6px; }
+.phone .modal-actions { flex-wrap: wrap; }
+.phone .modal-actions .btn { flex: 1 1 auto; }

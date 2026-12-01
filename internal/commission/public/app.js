@@ -157,11 +157,11 @@ function renderScheme() {
     const offCell = `class="col-off"${method === 'simple' ? ' title="Not used when each batch gets one 4th octet"' : ''}`;
     return `<tr class="${present.has(t.key) ? '' : 'dim'}">
     <td><span class="device-dot ${t.dot}" style="display:inline-block;margin-right:6px"></span>${t.label}</td>
-    <td ${offCell}><select data-mode="${t.key}" ${unused || 'title="Paired: shares a last octet with its cabled device. Sequence: counts up alone."'}><option value="paired" ${paired ? 'selected' : ''}>Paired</option><option value="sequence" ${paired ? '' : 'selected'}>Sequence</option></select></td>
-    <td><input type="number" min="0" max="255" data-key="${t.key}" value="${c.third}"></td>
-    <td ${offCell}><input type="number" min="1" max="254" data-start="${t.key}" value="${start}" ${unused || (follows ? 'disabled title="Paired types share the first paired type\'s start"' : '')}></td>
-    <td><input type="text" maxlength="12" data-prefix="${t.key}" value="${esc(prefixOf(t))}"></td>
-    <td class="new-ip" title="Next new device of this type. Counts the Addressed list; clear it to restart.">${netPrefix}.${c.third}.${plan && plan.next ? plan.next[t.key] : start}</td></tr>`;
+    <td ${offCell} data-l="Paired / Sequence"><select data-mode="${t.key}" ${unused || 'title="Paired: shares a last octet with its cabled device. Sequence: counts up alone."'}><option value="paired" ${paired ? 'selected' : ''}>Paired</option><option value="sequence" ${paired ? '' : 'selected'}>Sequence</option></select></td>
+    <td data-l="Third octet"><input type="number" min="0" max="255" data-key="${t.key}" value="${c.third}"></td>
+    <td ${offCell} data-l="Start"><input type="number" min="1" max="254" data-start="${t.key}" value="${start}" ${unused || (follows ? 'disabled title="Paired types share the first paired type\'s start"' : '')}></td>
+    <td data-l="Name prefix"><input type="text" maxlength="12" data-prefix="${t.key}" value="${esc(prefixOf(t))}"></td>
+    <td class="new-ip" data-l="Next" title="Next new device of this type. Counts the Addressed list; clear it to restart.">${netPrefix}.${c.third}.${plan && plan.next ? plan.next[t.key] : start}</td></tr>`;
   }).join('');
   for (const i of els.schemeRows.querySelectorAll('input[data-key]')) i.addEventListener('change', () => setCfg(i.dataset.key, { third: parseInt(i.value) }));
   for (const i of els.schemeRows.querySelectorAll('input[data-start]')) i.addEventListener('change', () => setCfg(i.dataset.start, { start: parseInt(i.value) }));
@@ -678,16 +678,16 @@ function renderArtnet() {
     return;
   }
   const port = p => `<span class="artnet-port${p.sending ? ' sending' : ''}" title="${p.output ? 'Output' : p.input ? 'Input' : 'Port'} at Art-Net ${esc(p.address)}${p.sacn ? ', fed by sACN' : ''}${p.sending ? ', data going out' : ''}">${p.input && !p.output ? 'in ' : ''}${p.universe}${p.sacn ? ' sACN' : ''}</span>`;
-  els.artnetArea.innerHTML = notes.join('') + `<table class="scheme-table artnet-table"><thead><tr><th>Name</th><th>Maker</th><th>Address</th><th>MAC</th><th>Universes</th><th>RDM</th><th>Firmware</th><th>Status</th><th></th></tr></thead><tbody>` +
+  els.artnetArea.innerHTML = notes.join('') + `<table class="scheme-table artnet-table cards"><thead><tr><th>Name</th><th>Maker</th><th>Address</th><th>MAC</th><th>Universes</th><th>RDM</th><th>Firmware</th><th>Status</th><th></th></tr></thead><tbody>` +
     others.map(n => `<tr><td><b>${esc(n.shortName || '—')}</b>${n.longName && n.longName !== n.shortName ? `<small>${esc(n.longName)}</small>` : ''}${n.kind !== 'node' ? `<small>${esc(n.kind)}</small>` : ''}</td>` +
-      `<td>${esc(n.maker || '—')}</td>` +
-      `<td class="mono">${esc(n.ip)}${n.dhcp ? ' <span class="muted">DHCP</span>' : ''}${n.sharedIp ? '<small class="artnet-shared">shared with another node</small>' : ''}</td>` +
-      `<td class="mono muted">${esc(n.mac || '—')}</td>` +
-      `<td>${n.ports.length ? n.ports.map(port).join(' ') : '<span class="muted">none</span>'}</td>` +
-      `<td>${n.rdm ? 'Yes' : '<span class="muted">No</span>'}</td>` +
-      `<td class="mono">${esc(n.firmware || '—')}</td>` +
-      `<td class="artnet-report muted" title="${esc(n.report)}">${esc(n.report)}</td>` +
-      `<td>${artnetRdmButton(n)}</td></tr>`).join('') + '</tbody></table>';
+      `<td data-l="Maker">${esc(n.maker || '—')}</td>` +
+      `<td class="mono" data-l="Address">${esc(n.ip)}${n.dhcp ? ' <span class="muted">DHCP</span>' : ''}${n.sharedIp ? '<small class="artnet-shared">shared with another node</small>' : ''}</td>` +
+      `<td class="mono muted" data-l="MAC">${esc(n.mac || '—')}</td>` +
+      `<td data-l="Universes">${n.ports.length ? n.ports.map(port).join(' ') : '<span class="muted">none</span>'}</td>` +
+      `<td data-l="RDM">${n.rdm ? 'Yes' : '<span class="muted">No</span>'}</td>` +
+      `<td class="mono" data-l="Firmware">${esc(n.firmware || '—')}</td>` +
+      `<td class="artnet-report muted" data-l="Status" title="${esc(n.report)}">${esc(n.report)}</td>` +
+      `<td class="card-act">${artnetRdmButton(n)}</td></tr>`).join('') + '</tbody></table>';
 }
 
 // artnetRdmButton opens the node's RDM page in the Node view (disabled, with the
