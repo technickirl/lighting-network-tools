@@ -9,7 +9,9 @@
   h1 { font-size: 19pt; margin: 0 0 2pt; }
   .byline { color: #666; margin: 0 0 10pt; }
   h2 { font-size: 13pt; margin: 14pt 0 4pt; padding-bottom: 2pt; border-bottom: 1px solid #ddd; }
-  section { break-inside: avoid; page-break-inside: avoid; }
+  /* Sections may run across a page; a heading stays with what follows, and no paragraph, item or row is split. */
+  h2 { break-after: avoid; page-break-after: avoid; }
+  p, li, tr, thead { break-inside: avoid; page-break-inside: avoid; }
   p { margin: 0 0 6pt; }
   ul, ol { margin: 0 0 6pt; padding-left: 18pt; }
   li { margin: 0 0 3pt; }
@@ -23,7 +25,7 @@
 </head>
 <body>
 <h1>Luminex Commission – Quick User Guide</h1>
-<p class="byline">27 November 2026 · version 2.1.4 · Nick Malbon and Alex Mead</p>
+<p class="byline">1 December 2026 · version 2.2.0 · Nick Malbon and Alex Mead</p>
 
 <section>
 <h2>What it does</h2>
@@ -42,7 +44,7 @@
 <li><p>Download the release for your laptop: <code>LuminexCommission-&lt;version&gt;-macos-app</code> (any Mac: an app with a menu bar icon), <code>-macos-arm64</code> or <code>-macos-x64</code> (Apple silicon or Intel Mac, in a Terminal window) or <code>-win-x64.exe</code>. Mac builds come as a zip; unzip it.</p></li>
 <li><p>Give the laptop a static address on the show network, on the same first two octets as the rig (for example <code>192.168.0.200/16</code>), on the wired port.</p></li>
 <li><p>Start it. Mac: the first time, run <code>xattr -d com.apple.quarantine &lt;file&gt;</code> or use System Settings → Privacy &amp; Security → Open Anyway, then double-click. The Mac app asks once to find devices on your local network: choose Allow, or the scan finds nothing. It has no window: quit it from its menu bar icon (three joined dots and <strong>LC</strong>), where Show Log is too. Windows: double-click, and allow it through the firewall when asked.</p></li>
-<li><p>The page opens at <code>http://localhost:3800</code> and scans straight away. Close any other Art-Net software first: RDM needs UDP port 6454.</p></li>
+<li><p>The page opens at <code>http://localhost:3800</code> and scans straight away. Close any other Art-Net software first: RDM needs UDP port 6454. Starting the app again while it runs just opens the running copy's page.</p></li>
 </ol>
 </section>
 
@@ -54,6 +56,7 @@
 <li><p><strong>Red notes</strong> flag devices sharing an address and a device on the laptop's own address (unreachable until you move the laptop).</p></li>
 <li><p><strong>Passwords:</strong> the app tries none, then <code>admin</code> with a blank password, then asks. A password you type is kept in memory for that device only, never saved.</p></li>
 <li><p><strong>Identify</strong> on a row flashes the device.</p></li>
+<li><p><strong>Other Art-Net nodes</strong> (under the list): <strong>Find Art-Net nodes</strong> lists other makers' nodes (MA, ETC, ELC, ...) from an ArtPoll, which changes nothing. Those that do RDM get an <strong>RDM</strong> button that opens their RDM tab, as for a LumiNode.</p></li>
 </ul>
 </section>
 
@@ -146,7 +149,7 @@
 </section>
 
 <section>
-<h2>Using it from an iPad</h2>
+<h2>Using it from an iPad or phone</h2>
 <p><strong>Other devices</strong> (top of the right-hand column) lets an iPad or second laptop on the network use the app. It is on every time the app starts.</p>
 <ol>
 <li><p>Note the address it lists (for example <code>http://192.168.1.201:3800</code>) and the six-digit PIN, shown only on the laptop.</p></li>
@@ -154,6 +157,7 @@
 <li><p><strong>Set a PIN</strong> saves one PIN on the laptop, so it stays the same from show to show. <strong>New PIN</strong> signs every device out; <strong>Turn off</strong> closes access.</p></li>
 </ol>
 <p>A signed-in device can do everything the laptop can, resets included, so keep the PIN to the crew running the job. Access listens on every network the laptop is on, Wi-Fi too: turn it off on a network you don't trust. RDM state is shared, so fixtures read on the laptop are already on the iPad.</p>
+<p>On a phone the page switches to a one-column layout with bigger buttons by itself. <strong>Page layout</strong> in the right-hand column picks Auto, Phone or Desktop for that device.</p>
 </section>
 
 <section>
