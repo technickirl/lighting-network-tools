@@ -141,6 +141,6 @@ sudo hostnamectl set-hostname commission-pi-2
 
 - Device discovery failed at first with "setsockopt: no such device": with no gateway the Pi has
   no default route, and Linux would not join the mDNS group on "any" interface. The tool now joins
-  on each interface itself when that happens (since the release after 2.1.4), and the script adds a
+  on each interface itself when that happens (since 2.2.0), and the script adds a
   multicast route (`224.0.0.0/4` on eth0) as well. Sharing UDP 5353 with avahi was no problem.
 - Still to check: that the HAT's fan comes on (it follows the Pi 5's own fan control, from 50 °C).
