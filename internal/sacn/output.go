@@ -687,9 +687,15 @@ func (o *output) state() outState {
 		Universes: []outUniverse{}, Fixtures: []fixtureView{}, Profiles: o.allProfiles(), Types: ChannelTypes,
 		MaxOutput: MaxOutput, Folder: filepath.Dir(settingsPath()), RxError: rxError,
 	}
-	if st.Interface == "" {
+	if !st.Running {
 		s := loadSettings()
-		st.Interface = s.Interface
+		if st.Interface == "" {
+			st.Interface = s.Interface
+		}
+		st.SendTo = DefaultSendTo
+		if s.SendTo == SendMulticast || s.SendTo == SendUnicast {
+			st.SendTo = s.SendTo
+		}
 		if s.Priority != nil {
 			st.Priority = *s.Priority
 		}
@@ -760,6 +766,10 @@ func mountOutput(mux *http.ServeMux) {
 			Interface string `json:"interface"`
 			Priority  *int   `json:"priority"`
 			Name      string `json:"name"`
+			// SendTo is multicast (the default) or unicast; unicast goes to each of Destinations,
+			// the page's LumiNodes and LumiCores, which the sender checks again.
+			SendTo       string   `json:"sendTo"`
+			Destinations []string `json:"destinations"`
 		}
 		if err := readBody(r, &body); err != nil {
 			fail(w, err)
@@ -773,11 +783,25 @@ func mountOutput(mux *http.ServeMux) {
 			if len(o.sender.Universes()) == 0 {
 				return fmt.Errorf("nothing to send yet: patch a fixture or set a channel first")
 			}
-			if err := o.sender.Start(body.Interface, *body.Priority, strings.TrimSpace(body.Name)); err != nil {
-				return err
+			name := strings.TrimSpace(body.Name)
+			switch body.SendTo {
+			case "", SendMulticast:
+				body.SendTo = SendMulticast
+				if err := o.sender.Start(body.Interface, *body.Priority, name); err != nil {
+					return err
+				}
+			case SendUnicast:
+				if err := o.sender.StartUnicast(body.Destinations, *body.Priority, name); err != nil {
+					return err
+				}
+			default:
+				return fmt.Errorf("send to %q: it is multicast or unicast", body.SendTo)
 			}
 			s := loadSettings()
-			s.Interface, s.Priority, s.Name = body.Interface, body.Priority, strings.TrimSpace(body.Name)
+			if body.SendTo == SendMulticast {
+				s.Interface = body.Interface // unicast has none; the last one stays for multicast
+			}
+			s.Priority, s.Name, s.SendTo = body.Priority, name, body.SendTo
 			if err := saveSettings(s); err != nil {
 				luminex.Warnf("sACN: could not save the output settings: %v", err)
 			}
