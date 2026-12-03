@@ -137,6 +137,12 @@ its node to the new address.
   A write that got no answer is not that evidence either (since 27 Nov 2026): if no connection was made the
   request never left and the row fails with "Not sent"; if the connection was lost after sending, the device
   still has to be seen to go down, on every device type.
+  An IP change is also confirmed when the device answers at its target address as itself (`deviceAt`: the same
+  serial, and the job's mask where the device reports one; LumiNode, LumiCore and Gen2, not Gen1), without waiting
+  for mDNS. The iPad app needed it (3 Dec 2026): its scan goes through Apple's Bonjour cache, which kept a moved
+  device at its old address for a minute or more, and kept a device that went down listed, so a Keep-IP reset was
+  very slow to confirm. When a job's device stops answering but the scan still lists it, `luminex.ReportStale`
+  asks the app to have the system re-check that record (`DNSServiceReconfirmRecord`); the desktop sets no hook.
 - Before a reset, IP change or setting, the device answering at the address is checked against the one picked
   (27 Nov 2026): the serial in the probe's reply (`/api/deviceinfo`, `/api/device`), and for Gen1 the serial and
   MAC in `/config/switchlegend`. A write is refused only when the reply names another serial and not the device's

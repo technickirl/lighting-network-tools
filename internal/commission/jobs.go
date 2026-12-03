@@ -315,12 +315,50 @@ func contains(list []string, s string) bool {
 
 // ── Verification ──────────────────────────────────────────────────────────
 
-// The verifier's two sources of evidence, as variables so tests can stand in
-// for a device and the network.
+// The verifier's sources of evidence, as variables so tests can stand in for a
+// device and the network: an HTTP probe of the old address, the mDNS scan, and
+// (for an address change) the device's own answer at its target address.
 var (
-	probeUp = isUp
-	scanFor = luminex.Scan
+	probeUp    = isUp
+	scanFor    = luminex.Scan
+	identifyAt = deviceAt
 )
+
+// atTarget reports whether the device of an address-change item now answers at
+// its target address as itself: the same serial, and the job's mask where the
+// device reports one. This confirms the change without waiting for mDNS, which
+// on an iPad answers from a cache that can still hold the old address for a
+// minute or more. It needs proof of identity, so it is skipped when the device
+// has no serial, for a mask-only change (the address alone proves nothing), and
+// for the test fakes, which share one address. deviceAt reads only LumiNode,
+// LumiCore and Gen2; a Gen1 switch is confirmed by mDNS as before.
+func (j *Job) atTarget(it *Item) bool {
+	j.mu.Lock()
+	d, target := it.Device, it.TargetIP
+	j.mu.Unlock()
+	if j.Kind != "apply" || target == "" || target == d.IP || d.Serial == "" || d.APIKind == "gen1" || !checkShared() {
+		return false
+	}
+	got, why := identifyAt(target)
+	if why != "" || !strings.EqualFold(got.Serial, d.Serial) {
+		return false
+	}
+	if j.Netmask != "" && got.Prefix != 0 && got.Prefix != maskToCIDR(j.Netmask) {
+		return false
+	}
+	luminex.Logf("[%s] answers at %s as serial %s: address change confirmed over HTTP", it.ID, target, got.Serial)
+	return true
+}
+
+// confirmAt marks an address-change item done at ip.
+func (j *Job) confirmAt(it *Item, ip string) {
+	j.mu.Lock()
+	it.NewIP = ip
+	auth := it.auth
+	j.mu.Unlock()
+	luminex.RememberAuth(ip, auth)
+	j.set(it, "done", "Now at "+ip+".")
+}
 
 func (j *Job) ensureVerifier() {
 	j.mu.Lock()
@@ -392,7 +430,17 @@ func (j *Job) verifyPass() {
 	var wg sync.WaitGroup
 	var pmu sync.Mutex
 	noAnswer := map[*Item]bool{}
+	arrived := map[*Item]bool{}
 	for _, it := range j.rebooting() {
+		wg.Add(1)
+		go func(it *Item) {
+			defer wg.Done()
+			if j.atTarget(it) {
+				pmu.Lock()
+				arrived[it] = true
+				pmu.Unlock()
+			}
+		}(it)
 		j.mu.Lock()
 		down, auth := it.wentDown, it.auth
 		j.mu.Unlock()
@@ -415,6 +463,13 @@ func (j *Job) verifyPass() {
 	j.scanLock.Unlock()
 	wg.Wait()
 
+	for it := range arrived {
+		j.mu.Lock()
+		target := it.TargetIP
+		j.mu.Unlock()
+		j.confirmAt(it, target)
+	}
+
 	if scanErr != nil {
 		// No mDNS evidence this pass: neither "went down" nor "came back"
 		// can be judged, only the timeout below.
@@ -423,6 +478,9 @@ func (j *Job) verifyPass() {
 		for it := range noAnswer {
 			if s := findSame(seen, it.Device); s != nil {
 				luminex.Logf("[%s] not answering HTTP on %s but still in mDNS at %s — still applying, not down yet", it.ID, it.Device.IP, s.IP)
+				// On an iPad the scan answers from the system's mDNS cache, which keeps a device
+				// that went down: ask the app to have it re-checked, so the next pass can tell.
+				luminex.ReportStale(*s)
 				continue
 			}
 			j.mu.Lock()
@@ -475,12 +533,7 @@ func (j *Job) onScan(seen []luminex.Device) {
 				if j.Netmask != "" && s.Prefix != 0 && s.Prefix != maskToCIDR(j.Netmask) {
 					continue
 				}
-				j.mu.Lock()
-				it.NewIP = s.IP
-				auth := it.auth
-				j.mu.Unlock()
-				luminex.RememberAuth(s.IP, auth)
-				j.set(it, "done", "Now at "+s.IP+".")
+				j.confirmAt(it, s.IP)
 			} else if changed || settled {
 				j.mu.Lock()
 				it.NewIP = s.IP
