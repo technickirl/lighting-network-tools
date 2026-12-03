@@ -38,14 +38,25 @@ var (
 // our raw mDNS socket, which iOS blocks for apps without Apple's multicast
 // entitlement. Browse looks for _luminex._tcp for millis milliseconds and
 // returns a JSON array of {"instance": "...", "port": 0, "txt": {"k": "v"}}.
+// Reconfirm asks the system to re-check the record of the service named
+// instance and drop it if the device no longer answers (DNSServiceReconfirmRecord
+// on iOS): a job calls it when a device stopped answering HTTP but the system's
+// cache still lists it.
 type Browser interface {
 	Browse(millis int) string
+	Reconfirm(instance string)
 }
 
 // SetBrowser makes b the scan's only way of finding devices. Call it before Start.
 func SetBrowser(b Browser) {
 	luminex.SetExternalBrowser("the app's own Bonjour browser", func(d time.Duration) ([]luminex.ExternalService, error) {
 		return parseBrowse(b.Browse(int(d / time.Millisecond)))
+	})
+	luminex.SetStaleHook(func(d luminex.Device) {
+		if d.Instance != "" {
+			luminex.Logf("asking the system to re-check %q (%s): it stopped answering but is still listed", d.Instance, d.IP)
+			b.Reconfirm(d.Instance)
+		}
 	})
 }
 

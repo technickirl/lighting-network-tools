@@ -425,6 +425,25 @@ func SetExternalBrowser(note string, browse func(time.Duration) ([]ExternalServi
 	setBackend("external", note)
 }
 
+var staleHook func(Device)
+
+// SetStaleHook is set by an app whose browser answers from the system's mDNS
+// cache (the iPad's NWBrowser). That cache can keep listing a device that went
+// down without saying goodbye, for a minute or more; hook asks the system to
+// re-check d's record and drop it if the device no longer answers. Set it
+// before Start; the desktop never sets it, as its own socket sees the network.
+func SetStaleHook(hook func(Device)) {
+	staleHook = hook
+}
+
+// ReportStale says a scan listed d although d stopped answering HTTP, so the
+// listing may be stale. It returns at once; with no hook set it does nothing.
+func ReportStale(d Device) {
+	if h := staleHook; h != nil {
+		go h(d)
+	}
+}
+
 func externalScan(d time.Duration) ([]rawService, error) {
 	found, err := externalBrowse(d)
 	if err != nil {

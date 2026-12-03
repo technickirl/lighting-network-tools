@@ -105,10 +105,114 @@ func TestCancelThenRebootingStillFinishes(t *testing.T) {
 // stubEvidence replaces the verifier's HTTP probe and mDNS scan for one test.
 func stubEvidence(t *testing.T, up bool, scan func() ([]luminex.Device, error)) {
 	t.Helper()
-	oldProbe, oldScan := probeUp, scanFor
+	oldProbe, oldScan, oldIdentify := probeUp, scanFor, identifyAt
 	probeUp = func(luminex.Device, *Auth) bool { return up }
 	scanFor = func(time.Duration) ([]luminex.Device, error) { return scan() }
-	t.Cleanup(func() { probeUp, scanFor = oldProbe, oldScan })
+	identifyAt = func(ip string) (luminex.Device, string) { return luminex.Device{}, "No answer from " + ip + " (test)." }
+	t.Cleanup(func() { probeUp, scanFor, identifyAt = oldProbe, oldScan, oldIdentify })
+}
+
+// serialDevice is a LumiNode whose TXT carried its serial, as every real one does.
+func serialDevice(ip string) luminex.Device {
+	return luminex.Device{ID: "LUM000000042", Serial: "LUM000000042", Instance: "LUM000000042", IP: ip, APIKind: "luminode", Family: "luminode", Model: "LumiNode12"}
+}
+
+// serialJob is rebootingJob with serialDevice, moving from 2.0.0.1 to 192.168.4.3 with mask /16.
+func serialJob(kind string) (*Job, *Item) {
+	it := &Item{ID: "LUM000000042", Device: serialDevice("2.0.0.1"), TargetIP: "192.168.4.3"}
+	j := newJob(kind, []*Item{it}, func() {}, &sync.Mutex{})
+	j.Netmask = "255.255.0.0"
+	j.set(it, "rebooting", "")
+	j.mu.Lock()
+	it.SentAt = time.Now().Add(-20 * time.Second).UnixMilli()
+	j.mu.Unlock()
+	return j, it
+}
+
+// The iPad's scan can list a moved device at its old address for a minute or more.
+// The device answering at its target as itself confirms the change without mDNS.
+func TestApplyConfirmedOverHTTPWhileMdnsIsStale(t *testing.T) {
+	j, _ := serialJob("apply")
+	stubEvidence(t, false, func() ([]luminex.Device, error) { return []luminex.Device{serialDevice("2.0.0.1")}, nil })
+	identifyAt = func(ip string) (luminex.Device, string) {
+		if ip != "192.168.4.3" {
+			t.Errorf("asked %s, not the target", ip)
+		}
+		d := serialDevice(ip)
+		d.Prefix = 16
+		return d, ""
+	}
+	j.verifyPass()
+	if s := j.snapshot().Items[0]; s.Status != "done" || s.NewIP != "192.168.4.3" {
+		t.Errorf("expected done at target from HTTP: %+v", s)
+	}
+}
+
+// Another device answering at the target, or the right one on the wrong mask, confirms nothing.
+func TestApplyNotConfirmedByAnotherDeviceOrMask(t *testing.T) {
+	for name, answer := range map[string]luminex.Device{
+		"other serial": {Serial: "LUM000000099", Prefix: 16},
+		"wrong mask":   {Serial: "LUM000000042", Prefix: 24},
+	} {
+		j, _ := serialJob("apply")
+		stubEvidence(t, true, func() ([]luminex.Device, error) { return nil, nil })
+		identifyAt = func(string) (luminex.Device, string) { return answer, "" }
+		j.verifyPass()
+		if s := j.snapshot().Items[0]; s.Status != "rebooting" {
+			t.Errorf("%s: %q (%s), wanted still rebooting", name, s.Status, s.Detail)
+		}
+	}
+}
+
+// Resets and mask-only changes never ask the target: the address alone proves nothing there.
+func TestHTTPConfirmOnlyForAnAddressChange(t *testing.T) {
+	for _, kind := range []string{"reset", "apply-mask-only"} {
+		j, it := serialJob(strings.TrimSuffix(kind, "-mask-only"))
+		if kind == "apply-mask-only" {
+			it.TargetIP = it.Device.IP
+		}
+		stubEvidence(t, true, func() ([]luminex.Device, error) { return nil, nil })
+		identifyAt = func(ip string) (luminex.Device, string) {
+			t.Errorf("%s: asked %s", kind, ip)
+			return luminex.Device{}, "no"
+		}
+		j.verifyPass()
+	}
+}
+
+// A device that stopped answering but is still listed is reported, so the iPad app can
+// have the system's cache re-check it. A device that answers is not.
+func TestStaleListingIsReported(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	luminex.SetStaleHook(func(d luminex.Device) {
+		mu.Lock()
+		got = append(got, d.Instance)
+		mu.Unlock()
+	})
+	t.Cleanup(func() { luminex.SetStaleHook(nil) })
+
+	j, _ := serialJob("reset")
+	stubEvidence(t, true, func() ([]luminex.Device, error) { return []luminex.Device{serialDevice("2.0.0.1")}, nil })
+	j.verifyPass()
+	stubEvidence(t, false, func() ([]luminex.Device, error) { return []luminex.Device{serialDevice("2.0.0.1")}, nil })
+	j.verifyPass()
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || got[0] != "LUM000000042" {
+		t.Errorf("stale reports %v, want one for LUM000000042 (only the pass where it stopped answering)", got)
+	}
 }
 
 // rebootingJob returns a job of the given kind whose one device (at 2.0.0.1,
