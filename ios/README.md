@@ -8,8 +8,8 @@ desktop build's page (`internal/app`); the Swift is only the shell around it.
 
 | App | Scheme | Mode | Icon |
 |---|---|---|---|
-| **Commission** | `LightingNetworkTools` | Dry run, fixed: no write reaches a device | The desktop artwork |
-| **Commission LIVE** | `LightingNetworkToolsLive` (Swift flag `LIVE`) | Live: resets, IP changes, recalls and sACN output are real | The same with a red LIVE band |
+| **LNT** | `LightingNetworkTools` | Dry run, fixed: no write reaches a device | The desktop artwork |
+| **LNT LIVE** | `LightingNetworkToolsLive` (Swift flag `LIVE`) | Live: resets, IP changes, recalls and sACN output are real | The same with a red LIVE band |
 
 As on the desktop in live mode, the LIVE app's page shows no DRY RUN badge. The
 app's name and icon are the warning.
@@ -42,7 +42,8 @@ on an iPad:
 2. Plug the iPad in (Developer Mode on).
 3. Choose the scheme and press Run.
 
-CI builds both apps for the simulator on every PR (the `ipad app` job).
+CI builds both apps for the simulator on every PR (the `ipad app` job), and uploads
+them to TestFlight on every tag (see TestFlight below).
 
 ## What is different on iPad
 
@@ -54,7 +55,7 @@ CI builds both apps for the simulator on every PR (the `ipad app` job).
 | sACN view, RDM, Find Art-Net nodes | As on the desktop | Receiving multicast, unicast and directed broadcast were all allowed |
 | Leaving the app | Jobs pause. The page says so while a job runs; sACN output is ended cleanly; coming back scans again | iPadOS suspends an app soon after it leaves the screen |
 | Screen lock | Off while the app is in front | So auto-lock does not pause a job |
-| Log | `Documents/commission.log`, with the run before as `commission-previous.log`. It shows in the Files app under On My iPad > Commission | iOS discards stdout |
+| Log | `Documents/commission.log`, with the run before as `commission-previous.log`. It shows in the Files app under On My iPad > LNT (or LNT LIVE) | iOS discards stdout |
 | Access from other devices | Off | The iPad is the screen |
 
 Proved on a real iPad (Nick, 3 Dec 2026, Wi-Fi, prototype build):
@@ -67,6 +68,60 @@ Proved on a real iPad (Nick, 3 Dec 2026, Wi-Fi, prototype build):
 - the re-check (`DNSServiceReconfirmRecord`) and the HTTP confirmation on a real iPad;
 - a wired iPad (USB-C Ethernet), alone and beside Wi-Fi;
 - IPv6 link-local (Fix duplicates) through the adapter.
+
+## TestFlight
+
+`.github/workflows/testflight.yml` builds both apps and uploads them to TestFlight
+on every `v*` tag, the same tag that makes the desktop release. To upload without a
+release, use Actions > TestFlight > Run workflow. Until all four secrets below are
+set, the workflow only leaves a note.
+
+The script it runs is `ios/testflight.sh`, which also works on a Mac with Xcode.
+`UPLOAD=0` stops it after making the `.ipa` files.
+
+**Once, in your Apple accounts:**
+
+1. **App IDs.** Under Certificates, Identifiers & Profiles > Identifiers, register
+   `com.technickirl.lightingnetworktools` and `com.technickirl.lightingnetworktools.live`.
+2. **App records.** In App Store Connect > Apps, make one app record for each bundle ID.
+3. **API key.** In Users and Access > Integrations > App Store Connect API, create a
+   team key with the **Admin** role. Cloud signing, which signs the apps without a
+   certificate kept anywhere, is reported to refuse App Manager keys. Download the
+   `.p8` file; Apple offers the download only once.
+
+**Repository secrets** (Settings > Secrets and variables > Actions):
+
+| Secret | Value |
+|---|---|
+| `ASC_KEY_ID` | The key's ID |
+| `ASC_ISSUER_ID` | The Issuer ID shown above the keys |
+| `ASC_KEY_P8` | The whole text of the `.p8` file, `BEGIN` and `END` lines included |
+| `APPLE_TEAM_ID` | The Team ID (developer.apple.com > Account > Membership details) |
+
+The workflow runs only on tags and by hand, never on pull requests, so a fork's PR
+cannot reach the secrets.
+
+**How it signs:**
+
+- Each app is archived unsigned, so CI does not make a new development certificate on
+  every run.
+- The export signs it with Apple's cloud-managed distribution certificate and makes
+  the App Store profile as needed.
+- The log prints each app's signer and entitlements. Once Apple grants the multicast
+  entitlement, check that it shows there.
+
+**Version and build number:**
+
+- The version is the tag (`v2.3.0` gives 2.3.0).
+- The build number is the commit count, so every upload from a new commit goes up.
+- Uploading the same commit twice is refused by App Store Connect as a duplicate.
+
+**After an upload:**
+
+- App Store Connect processes the build, which takes a few minutes, and then lists it
+  under TestFlight.
+- Internal testers (people on the team, up to 100) get it straight away.
+- External testers need Apple's beta review first.
 
 ## Multicast entitlement
 

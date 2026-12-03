@@ -1,6 +1,6 @@
 // Makes the two app icons from luminex-commission-go/icon/artwork.jpg, so no image
 // is kept in git twice. Run by build.sh:
-//   swift icons.swift <artwork.jpg> <Commission.png> <CommissionLive.png>
+//   swift icons.swift <artwork.jpg> <AppIcon.png> <AppIconLive.png>
 // Both are 1024 x 1024 PNG with no alpha, as the App Store wants. The LIVE one has
 // a red band reading LIVE across the bottom, so the two apps differ at a glance.
 // CoreGraphics only: AppKit drawing does not work reliably outside an app.

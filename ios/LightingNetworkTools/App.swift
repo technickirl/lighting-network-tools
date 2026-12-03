@@ -1,8 +1,8 @@
 // Lighting Network Tools for iPad: a web view onto the Go server running in the app.
 // Everything the operator sees is the desktop build's page (internal/app).
 //
-// Two apps come from this code (project.yml): "Commission" is fixed in dry run,
-// and only "Commission LIVE", built with the Swift flag LIVE, sends writes for real.
+// Two apps come from this code (project.yml): "LNT" is fixed in dry run,
+// and only "LNT LIVE", built with the Swift flag LIVE, sends writes for real.
 
 import Lntmobile
 import SwiftUI
