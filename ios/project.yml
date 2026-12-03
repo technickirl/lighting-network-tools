@@ -3,8 +3,8 @@
 # LightingNetworkTools.xcodeproj from this file. None of those are kept in git.
 #
 # Two apps from the same code, installed side by side:
-#   LightingNetworkTools      "Commission"       dry run: no write reaches a device
-#   LightingNetworkToolsLive  "Commission LIVE"  live: resets, IP changes and sACN output are real
+#   LightingNetworkTools      "LNT"       dry run: no write reaches a device
+#   LightingNetworkToolsLive  "LNT LIVE"  live: resets, IP changes and sACN output are real
 name: LightingNetworkTools
 options:
   deploymentTarget:
