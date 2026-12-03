@@ -30,7 +30,7 @@ the network (the one that does, `TestLiveLoopback`, runs only when asked for).
 ## Build, run, test
 
 ```bash
-brew install go                                   # Go 1.25+
+brew install go                                   # Go 1.26+ (golang.org/x/mobile needs it)
 go build ./... && go vet ./... && go test ./...   # from the root
 node internal/commission/combo_test.js            # the numbering planner
 cd luminex-commission-go && go run . --no-open    # dev run; --port N to move it
@@ -129,8 +129,11 @@ git tag -a v1.7.1 -m "..." && git push origin v1.7.1
   it holds UDP 6454; `Shared`, and a fake node for tests). `internal/sacn` is sACN: the E1.31
   packets, the receiver behind the sACN view (one per process, opened the first time
   the view asks, on UDP 5568), the sender, fixture profiles and patch behind sACN
-  control (`output.go`), and their API (`Mount`). `luminex-commission-go` is
-  only the `main` around them; a full-flow test in its `main_test.go` runs everything
+  control (`output.go`), and their API (`Mount`). `internal/app` puts them all on one
+  mux (`NewMux`, `Title`). `luminex-commission-go` is only the desktop `main` around
+  it, and `mobile/lntmobile` the iPad app's (bound with gomobile; scans go through the
+  app's own Bonjour browser, `luminex.SetExternalBrowser`, because iOS blocks our mDNS
+  socket). A full-flow test in `luminex-commission-go/main_test.go` runs everything
   with no network at all.
 - The UI is vanilla JS rendering from a server state snapshot (SSE for the device
   list, a WebSocket for a node's live state). No frameworks, no CDN, system fonts: it

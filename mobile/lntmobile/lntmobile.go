@@ -1,0 +1,98 @@
+// Package lntmobile runs Luminex Commission inside a tablet app.
+//
+// gomobile binds this package into an iOS framework (ios/build.sh); an Android
+// .aar can come from the same package later. The app calls SetBrowser, then
+// Start, and shows the returned address in a web view: every screen is the page
+// the desktop build serves (internal/app). Access from other devices stays off:
+// on a tablet the tablet is the screen.
+package lntmobile
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/technickirl/lighting-network-tools/internal/app"
+	"github.com/technickirl/lighting-network-tools/internal/commission"
+	"github.com/technickirl/lighting-network-tools/internal/luminex"
+	"github.com/technickirl/lighting-network-tools/internal/sacn"
+)
+
+// version is the release this build belongs to, shown in the page's badge.
+// Release builds set it with -ldflags "-X .../mobile/lntmobile.version=<tag>",
+// as the desktop build sets main.version.
+var version = "2.2.0"
+
+// Version returns the release this build belongs to, for the app's own screens.
+func Version() string { return version }
+
+var (
+	mu      sync.Mutex
+	started string
+)
+
+// Browser is the app's own Bonjour browser (NWBrowser on iOS), used in place of
+// our raw mDNS socket, which iOS blocks for apps without Apple's multicast
+// entitlement. Browse looks for _luminex._tcp for millis milliseconds and
+// returns a JSON array of {"instance": "...", "port": 0, "txt": {"k": "v"}}.
+type Browser interface {
+	Browse(millis int) string
+}
+
+// SetBrowser makes b the scan's only way of finding devices. Call it before Start.
+func SetBrowser(b Browser) {
+	luminex.SetExternalBrowser("the app's own Bonjour browser", func(d time.Duration) ([]luminex.ExternalService, error) {
+		return parseBrowse(b.Browse(int(d / time.Millisecond)))
+	})
+}
+
+func parseBrowse(js string) ([]luminex.ExternalService, error) {
+	var found []struct {
+		Instance string            `json:"instance"`
+		Port     int               `json:"port"`
+		Txt      map[string]string `json:"txt"`
+	}
+	if err := json.Unmarshal([]byte(js), &found); err != nil {
+		return nil, fmt.Errorf("the app's Bonjour browser: %v", err)
+	}
+	out := make([]luminex.ExternalService, len(found))
+	for i, f := range found {
+		out[i] = luminex.ExternalService{Instance: f.Instance, Port: f.Port, Txt: f.Txt}
+	}
+	return out, nil
+}
+
+// Start serves the page on 127.0.0.1 and starts the first scan. port 0 picks a
+// free one. With dryRun true every write to a device is logged, not sent.
+// It returns the page's address; a second call returns the same address.
+func Start(port int, dryRun bool) (string, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if started != "" {
+		return started, nil
+	}
+	luminex.DryRun = dryRun
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return "", err
+	}
+	mux := app.NewMux(version, commission.Options{})
+	commission.Start()
+	go func() {
+		if err := http.Serve(ln, luminex.LocalOnly(mux)); err != nil {
+			luminex.Errorf("server: %v", err)
+		}
+	}()
+	started = fmt.Sprintf("http://localhost:%d/", ln.Addr().(*net.TCPAddr).Port)
+	luminex.Logf("%s %s (tablet app) at %s, dry run %v", app.Title, version, started, dryRun)
+	return started, nil
+}
+
+// StopOutput sends sACN "stream terminated" for any universe being output. The
+// app calls it when it goes to the background, where iOS soon suspends it.
+func StopOutput() {
+	sacn.Output().Stop()
+}
