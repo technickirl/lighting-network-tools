@@ -7,7 +7,7 @@
 // Fixture and profile names can come from RDM or an imported file: esc() them.
 
 const soEls = {
-  status: $('soStatus'), bar: $('soBar'), state: $('soState'), iface: $('soIface'), priority: $('soPriority'), name: $('soName'),
+  status: $('soStatus'), bar: $('soBar'), state: $('soState'), sendTo: $('soSendTo'), dest: $('soDest'), iface: $('soIface'), priority: $('soPriority'), name: $('soName'),
   start: $('btnSoStart'), stop: $('btnSoStop'), clear: $('btnSoClear'), banner: $('soBanner'),
   fixtures: $('soFixtures'), channels: $('soChannels'), profiles: $('soProfiles'),
   addName: $('soAddName'), addProfile: $('soAddProfile'), addUniverse: $('soAddUniverse'), addAddress: $('soAddAddress'), addCount: $('soAddCount'),
@@ -102,11 +102,26 @@ async function soFlush() {
 }
 
 // ─── The output bar ─────────────────────────────────────────────────────────
+// Unicast sends every universe to each LumiNode and LumiCore in the device list that
+// answers (a node ignores the universes it does not use), with no multicast at all.
+// The device list is app.js's state; the server checks the addresses again.
+function soNodeIPs() {
+  const ips = new Set(((typeof state !== 'undefined' && state && state.devices) || [])
+    .filter(d => d.apiKind === 'luminode' && d.reachable && /^\d+\.\d+\.\d+\.\d+$/.test(d.ip || '')).map(d => d.ip));
+  const key = ip => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+  return [...ips].sort((a, b) => key(a) - key(b));
+}
+function soUnicast() { return soEls.sendTo.value === 'unicast'; }
+
 function soStartWhyNot() {
   if (!so) return 'Not connected to the tool yet';
   if (so.running) return 'Already sending';
-  if (!so.interfaces.length) return 'This computer has no network connection to send from';
-  if (!soEls.iface.value) return 'Choose the network connection to send from first';
+  if (soUnicast()) {
+    if (!soNodeIPs().length) return 'No LumiNode or LumiCore that answers is in the device list: scan on the Devices view first';
+  } else {
+    if (!so.interfaces.length) return 'This computer has no network connection to send from';
+    if (!soEls.iface.value) return 'Choose the network connection to send from first';
+  }
   if (!so.universes.length) return 'Nothing to send yet: patch a fixture or set a channel first';
   if (!so.universes.some(u => u.sending)) return 'No universe is ticked to send';
   const p = Number(soEls.priority.value);
@@ -120,6 +135,7 @@ function soRender() {
   if (!soFilled || running) {
     if (document.activeElement !== soEls.priority) soEls.priority.value = so.priority;
     if (document.activeElement !== soEls.name) soEls.name.value = so.name;
+    if (document.activeElement !== soEls.sendTo) soEls.sendTo.value = so.sendTo === 'unicast' ? 'unicast' : 'multicast';
     soFilled = true;
   }
   const sig = JSON.stringify(so.interfaces) + so.interface + running;
@@ -131,16 +147,31 @@ function soRender() {
     soEls.iface.value = so.interfaces.some(i => i.name === keep) ? keep : '';
     soIfaceSig = sig;
   }
-  for (const el of [soEls.iface, soEls.priority, soEls.name]) { el.disabled = running; el.title = running ? 'Stop the output to change this' : ''; }
+  for (const el of [soEls.sendTo, soEls.iface, soEls.priority, soEls.name]) { el.disabled = running; el.title = running ? 'Stop the output to change this' : ''; }
+  if (!running) soEls.sendTo.title = 'Multicast is the normal sACN way. Luminex nodes (unicast) sends every universe straight to each LumiNode and LumiCore in the device list, for where multicast cannot be sent (an iPad)';
+  const uni = running ? so.sendTo === 'unicast' : soUnicast();
+  if (uni && !running) { soEls.iface.disabled = true; soEls.iface.title = 'Unicast goes to each node by its address, so this computer picks the connection itself'; }
+
+  // Where unicast sends: the nodes it was started with, or, stopped, the ones it would start with.
+  const nodes = soNodeIPs(), sentTo = so.destinations || [];
+  soEls.dest.classList.toggle('hidden', !uni);
+  if (uni) {
+    const list = running ? sentTo : nodes;
+    const missing = running ? nodes.filter(ip => !sentTo.includes(ip)) : [];
+    soEls.dest.innerHTML = (running ? 'Sending to ' : 'Will send to ') +
+      (list.length ? `${list.length} node${list.length === 1 ? '' : 's'}: ${list.map(esc).join(', ')}.` : 'no node yet: scan on the Devices view.') +
+      (missing.length ? ` Not to ${missing.map(esc).join(', ')}, found since it started: Stop and Start output to include ${missing.length === 1 ? 'it' : 'them'}.` : '');
+  }
 
   soEls.bar.classList.toggle('so-live', running);
   soEls.state.textContent = running ? (so.dry ? 'DRY RUN' : 'SENDING') : 'OUTPUT OFF';
   const us = so.universes.filter(u => u.sending).map(u => u.universe); // the ticked ones
-  soEls.status.textContent = !running ? '— off' : us.length ? `— sending universe${us.length === 1 ? '' : 's'} ${us.join(', ')} at priority ${so.priority}` : '— on, but no universe is ticked to send';
+  const how = so.sendTo === 'unicast' ? ` to ${sentTo.length} node${sentTo.length === 1 ? '' : 's'} (unicast)` : '';
+  soEls.status.textContent = !running ? '— off' : us.length ? `— sending universe${us.length === 1 ? '' : 's'} ${us.join(', ')} at priority ${so.priority}${how}` : '— on, but no universe is ticked to send';
 
   const why = soStartWhyNot();
   soEls.start.disabled = !!why;
-  soEls.start.title = why || `Start sending ${us.length} universe${us.length === 1 ? '' : 's'} (${us.join(', ')}) onto the network`;
+  soEls.start.title = why || `Start sending ${us.length} universe${us.length === 1 ? '' : 's'} (${us.join(', ')}) ` + (uni ? `to ${nodes.length} node${nodes.length === 1 ? '' : 's'}` : 'onto the network');
   soEls.stop.disabled = !running;
   soEls.stop.title = running ? 'Stop sending. Levels are kept; nodes go back to their other sources' : 'The output is off';
   soEls.clear.disabled = !so.universes.length;
@@ -735,11 +766,16 @@ async function soCommand(path, body) {
   soError = '';
   try { soApply(await soPost(path, body)); } catch (e) { soError = e.message; soRender(); }
 }
-soEls.start.addEventListener('click', () => { if (!soEls.start.disabled) soCommand('start', { interface: soEls.iface.value, priority: Number(soEls.priority.value), name: soEls.name.value }); });
+soEls.start.addEventListener('click', () => {
+  if (soEls.start.disabled) return;
+  const uni = soUnicast();
+  soCommand('start', { sendTo: uni ? 'unicast' : 'multicast', destinations: uni ? soNodeIPs() : [], interface: uni ? '' : soEls.iface.value, priority: Number(soEls.priority.value), name: soEls.name.value });
+});
 soEls.stop.addEventListener('click', () => { if (!soEls.stop.disabled) soCommand('stop'); });
 soEls.clear.addEventListener('click', () => { if (!soEls.clear.disabled) { soHold.clear(); soCommand('clear'); } });
 soEls.priority.addEventListener('input', soRender);
 soEls.iface.addEventListener('change', soRender);
+soEls.sendTo.addEventListener('change', soRender);
 document.querySelector('.so-tabs').addEventListener('click', ev => {
   const t = ev.target.closest('.so-tab');
   if (!t) return;
