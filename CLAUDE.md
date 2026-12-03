@@ -83,8 +83,8 @@ way: do not commit a real device's serial or MAC.
   tag is pushed (`.github/workflows/release.yml`). Each Mac one goes in a zip and each
   Raspberry Pi one (`-linux-armv6`, `-linux-arm64`) in a `.tar.gz`, because a browser
   drops the executable flag from a raw download.
-- **The Mac app** (`LightingNetworkTools-<version>-macos-app.zip`, holding `Luminex
-  Commission.app`) is the same program built with cgo, for a menu bar icon in place of
+- **The Mac app** (`LightingNetworkTools-<version>-macos-app.zip`, holding `Lighting
+  Network Tools.app`) is the same program built with cgo, for a menu bar icon in place of
   the Terminal window (`app_darwin.go`, `app_darwin.m`; everything else builds
   `app_other.go`). cgo against Cocoa needs a Mac, so `scripts/build-mac-app.sh` runs
   on a macOS runner in CI; every other binary stays `CGO_ENABLED=0`. The app's name
