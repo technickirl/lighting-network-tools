@@ -48,6 +48,9 @@ var (
 )
 
 func haveDnsSd() bool {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		return false // an app cannot start other programs; it browses through SetExternalBrowser
+	}
 	_, err := exec.LookPath("dns-sd")
 	return err == nil
 }
@@ -402,6 +405,43 @@ func dnsSdScan(d time.Duration) ([]rawService, error) {
 	return out, nil
 }
 
+// ───────────────────────── external backend ─────────────────────────
+
+// ExternalService is one Luminex service found by a host app's own browser.
+type ExternalService struct {
+	Instance string
+	Port     int
+	Txt      map[string]string
+}
+
+var externalBrowse func(time.Duration) ([]ExternalService, error)
+
+// SetExternalBrowser makes browse the scan's only backend. An iPad or Android app
+// sets it: iOS keeps raw multicast (our UDP 5353 socket) for apps Apple has given
+// an entitlement to, but lets any app browse through its own Bonjour API. The TXT
+// record carries everything a Device needs, including ip_address.
+func SetExternalBrowser(note string, browse func(time.Duration) ([]ExternalService, error)) {
+	externalBrowse = browse
+	setBackend("external", note)
+}
+
+func externalScan(d time.Duration) ([]rawService, error) {
+	found, err := externalBrowse(d)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]rawService, 0, len(found))
+	for _, s := range found {
+		kv := make([]string, 0, len(s.Txt))
+		for k, v := range s.Txt {
+			kv = append(kv, k+"="+v)
+		}
+		sort.Strings(kv)
+		out = append(out, rawService{Instance: s.Instance, Port: s.Port, Txt: s.Txt, RawTxt: strings.Join(kv, " ")})
+	}
+	return out, nil
+}
+
 // noBrowseError is the scan error shown when the native socket failed and
 // there is no dns-sd to fall back to. Bonjour exists only for macOS and
 // Windows, so on Linux (a Raspberry Pi) the advice is about the network port.
@@ -423,6 +463,8 @@ func Scan(d time.Duration) ([]Device, error) {
 	var raw []rawService
 	var err error
 	switch chooseBackend() {
+	case "external":
+		raw, err = externalScan(d)
 	case "dns-sd":
 		raw, err = dnsSdScan(d)
 	default:

@@ -14,10 +14,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/technickirl/lighting-network-tools/internal/app"
 	"github.com/technickirl/lighting-network-tools/internal/luminex"
 )
 
-const appTitle = "Luminex Commission"
+const appTitle = app.Title
 
 // running is what a copy already listening on a port says about itself.
 type running struct {
