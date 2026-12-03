@@ -1,0 +1,6 @@
+build/
+Generated/
+LuminexCommission.xcodeproj/
+Local.xcconfig
+DerivedData/
+Plists/
