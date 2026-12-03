@@ -2,7 +2,7 @@
 
 package main
 
-// The Mac app: "Luminex Commission.app" (scripts/build-mac-app.sh) holds this
+// The Mac app: "Lighting Network Tools.app" (scripts/build-mac-app.sh) holds this
 // binary built with cgo. Started from the bundle there is no Terminal window,
 // so the log goes to a file and a menu bar icon gives Open, Show Log and Quit.
 // The same binary started any other way (a shell, go run) behaves as the
@@ -36,9 +36,9 @@ func inAppBundle() bool {
 	return err == nil && strings.Contains(exe, ".app/Contents/MacOS/")
 }
 
-// logToFile sends everything the tool prints to ~/Library/Logs/LuminexCommission.log
+// logToFile sends everything the tool prints to ~/Library/Logs/LightingNetworkTools.log
 // and returns its path. The log of the run before is kept beside it as
-// LuminexCommission.previous.log.
+// LightingNetworkTools.previous.log.
 func logToFile() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -48,8 +48,8 @@ func logToFile() (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "LuminexCommission.log")
-	os.Rename(path, filepath.Join(dir, "LuminexCommission.previous.log"))
+	path := filepath.Join(dir, "LightingNetworkTools.log")
+	os.Rename(path, filepath.Join(dir, "LightingNetworkTools.previous.log"))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // it holds the PIN for other devices
 	if err != nil {
 		return "", err

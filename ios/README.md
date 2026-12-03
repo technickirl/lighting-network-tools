@@ -1,4 +1,4 @@
-# Luminex Commission for iPad
+# Lighting Network Tools for iPad
 
 The whole Go server runs inside the app (`mobile/lntmobile`, bound with gomobile)
 and a `WKWebView` shows its page on `http://localhost:3800/`. Every screen is the
@@ -8,8 +8,8 @@ desktop build's page (`internal/app`); the Swift is only the shell around it.
 
 | App | Scheme | Mode | Icon |
 |---|---|---|---|
-| **Commission** | `LuminexCommission` | Dry run, fixed: no write reaches a device | The desktop artwork |
-| **Commission LIVE** | `LuminexCommissionLive` (Swift flag `LIVE`) | Live: resets, IP changes, recalls and sACN output are real | The same with a red LIVE band |
+| **Commission** | `LightingNetworkTools` | Dry run, fixed: no write reaches a device | The desktop artwork |
+| **Commission LIVE** | `LightingNetworkToolsLive` (Swift flag `LIVE`) | Live: resets, IP changes, recalls and sACN output are real | The same with a red LIVE band |
 
 As on the desktop in live mode, the LIVE app's page shows no DRY RUN badge. The
 app's name and icon are the warning.
@@ -20,7 +20,7 @@ app's name and icon are the warning.
 go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind   # from the repo: go.mod's version
 brew install xcodegen
 ios/build.sh
-open ios/LuminexCommission.xcodeproj
+open ios/LightingNetworkTools.xcodeproj
 ```
 
 `build.sh` makes everything the project needs, none of it kept in git:

@@ -1,10 +1,10 @@
 #!/bin/bash
 # commission-pi: turns a fresh Raspberry Pi OS (64-bit, with desktop) into a
-# Luminex Commission box: the tool starts at boot, the Pi's screen (and VNC)
+# Lighting Network Tools box: the tool starts at boot, the Pi's screen (and VNC)
 # shows its page, the wired port has fixed addresses, and SSH + VNC are on.
 #
 #   sudo ./commission-pi.sh setup --ip 192.168.1.181/24 --ip 2.199.200.201/8 [options]
-#   sudo commission-pi update [LuminexCommission-<v>-linux-arm64.tar.gz]
+#   sudo commission-pi update [LightingNetworkTools-<v>-linux-arm64.tar.gz]
 #   sudo commission-pi ip 192.168.1.182/24 2.199.200.202/8 [--gateway A.B.C.D]
 #   commission-pi status
 #
@@ -26,7 +26,7 @@ set -euo pipefail
 
 REPO="technickirl/lighting-network-tools"
 APP_DIR="/opt/luminex-commission"
-BIN="$APP_DIR/LuminexCommission"
+BIN="$APP_DIR/LightingNetworkTools"
 SERVICE="luminex-commission"
 CON="commission-eth0"
 IFACE="eth0"
@@ -65,7 +65,7 @@ install_binary() {
 		say "Finding the latest release of $REPO"
 		local json url
 		json="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest")" ||
-			die "cannot reach GitHub; copy a LuminexCommission-<version>-linux-arm64.tar.gz over and use --tarball"
+			die "cannot reach GitHub; copy a LightingNetworkTools-<version>-linux-arm64.tar.gz over and use --tarball"
 		url="$(echo "$json" | grep -o '"browser_download_url": *"[^"]*linux-arm64\.tar\.gz"' |
 			head -n1 | sed 's/.*"\(https[^"]*\)"/\1/' || true)"
 		[ -n "$url" ] || die "the latest release has no linux-arm64 file"
@@ -76,21 +76,22 @@ install_binary() {
 	[ -f "$tarball" ] || die "no such file: $tarball"
 	tar -xzf "$tarball" -C "$tmp"
 	local f
-	f="$(find "$tmp" -maxdepth 1 -type f -name 'LuminexCommission-*-linux-arm64' | head -n1)"
-	[ -n "$f" ] || die "$tarball holds no LuminexCommission-*-linux-arm64 (a Pi 5 needs the arm64 build)"
+	# Releases before the rename (3 Dec 2026) named it LuminexCommission-<version>-linux-arm64.
+	f="$(find "$tmp" -maxdepth 1 -type f \( -name 'LightingNetworkTools-*-linux-arm64' -o -name 'LuminexCommission-*-linux-arm64' \) | head -n1)"
+	[ -n "$f" ] || die "$tarball holds no LightingNetworkTools-*-linux-arm64 (a Pi 5 needs the arm64 build)"
 	mkdir -p "$APP_DIR"
 	install -m 0755 "$f" "$BIN.new"
 	mv -f "$BIN.new" "$BIN"
-	basename "$f" | sed 's/^LuminexCommission-//; s/-linux-arm64$//' >"$APP_DIR/VERSION"
+	basename "$f" | sed 's/^LightingNetworkTools-//; s/^LuminexCommission-//; s/-linux-arm64$//' >"$APP_DIR/VERSION"
 	rm -rf "$tmp"
-	say "Installed Luminex Commission $(cat "$APP_DIR/VERSION") at $BIN"
+	say "Installed Lighting Network Tools $(cat "$APP_DIR/VERSION") at $BIN"
 }
 
 write_service() {
 	local user="$1"
 	cat >"/etc/systemd/system/$SERVICE.service" <<EOF
 [Unit]
-Description=Luminex Commission
+Description=Lighting Network Tools
 After=network-online.target
 Wants=network-online.target
 
@@ -114,7 +115,7 @@ write_screen() {
 	home="$(getent passwd "$user" | cut -d: -f6)"
 	cat >/usr/local/bin/commission-screen <<EOF
 #!/bin/sh
-# Opens Luminex Commission on the desktop once the tool answers.
+# Opens Lighting Network Tools on the desktop once the tool answers.
 i=0
 while [ \$i -lt 90 ] && ! curl -fs -o /dev/null http://localhost:$PORT/; do sleep 1; i=\$((i+1)); done
 B=\$(command -v chromium || command -v chromium-browser)
@@ -126,7 +127,7 @@ EOF
 	cat >"$home/.config/autostart/luminex-commission.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Luminex Commission
+Name=Lighting Network Tools
 Exec=/usr/local/bin/commission-screen
 X-GNOME-Autostart-enabled=true
 EOF
@@ -137,8 +138,8 @@ EOF
 	cat >/usr/share/applications/luminex-commission.desktop <<EOF
 [Desktop Entry]
 Type=Application
-Name=Luminex Commission
-Comment=Open the Luminex Commission page (the tool runs as a service)
+Name=Lighting Network Tools
+Comment=Open the Lighting Network Tools page (the tool runs as a service)
 Exec=/usr/local/bin/commission-screen
 Icon=applications-internet
 Categories=Network;
@@ -260,6 +261,12 @@ cmd_setup() {
 cmd_update() {
 	need_root
 	install_binary "${1:-}"
+	# The binary was LuminexCommission before the rename (3 Dec 2026): point the
+	# service at the new one, for the user it already runs as, and drop the old file.
+	local user
+	user="$(sed -n 's/^User=//p' "/etc/systemd/system/$SERVICE.service" 2>/dev/null | head -n1)"
+	write_service "${user:-$(target_user)}"
+	rm -f "$APP_DIR/LuminexCommission"
 	systemctl restart "$SERVICE"
 	say "Restarted $SERVICE"
 }
@@ -281,7 +288,7 @@ cmd_ip() {
 }
 
 cmd_status() {
-	echo "Luminex Commission $(cat "$APP_DIR/VERSION" 2>/dev/null || echo '(not installed)')"
+	echo "Lighting Network Tools $(cat "$APP_DIR/VERSION" 2>/dev/null || echo '(not installed)')"
 	systemctl --no-pager --lines=0 status "$SERVICE" 2>/dev/null | sed -n '1,3p' || true
 	echo
 	echo "eth0 addresses:"

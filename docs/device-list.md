@@ -1,6 +1,6 @@
 # The device list: numbering and device calls
 
-Notes on the part of Luminex Commission that scans, numbers, addresses and names devices (`internal/commission`).
+Notes on the part of Lighting Network Tools that scans, numbers, addresses and names devices (`internal/commission`).
 
 Some entries name this tool's predecessors: the separate Reset tool, IP Setup and LumiNode Lite (and the older Node tools iptop2 and v28). Their code is now `internal/commission` and `internal/nodeconfig`, so what they did on real devices holds for Commission's device list and Configure page.
 

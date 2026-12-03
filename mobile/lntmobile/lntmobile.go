@@ -1,4 +1,4 @@
-// Package lntmobile runs Luminex Commission inside a tablet app.
+// Package lntmobile runs Lighting Network Tools inside a tablet app.
 //
 // gomobile binds this package into an iOS framework (ios/build.sh); an Android
 // .aar can come from the same package later. The app calls SetBrowser, then

@@ -1,4 +1,4 @@
-# Luminex Commission
+# Lighting Network Tools
 
 One tool for Luminex gear: change a node's DMX, IOs and process blocks on a system
 that is already addressed, or commission a new one by scanning, addressing, naming
@@ -233,35 +233,35 @@ tablet can be set to Phone, or a phone to the full layout.
 For a Pi 5 (or 4) on 64-bit Raspberry Pi OS with the desktop, [`pi/`](pi/README.md) has a script
 that does all of this plus fixed addresses, SSH, VNC and the tool's page on the Pi's screen. By hand:
 
-The 64-bit build ran on a real Pi 5 on 29 Nov 2026; the 32-bit one has not run on a real Pi. Download `LuminexCommission-<version>-linux-armv6.tar.gz` for 32-bit Pi
+The 64-bit build ran on a real Pi 5 on 29 Nov 2026; the 32-bit one has not run on a real Pi. Download `LightingNetworkTools-<version>-linux-armv6.tar.gz` for 32-bit Pi
 OS (any Pi, including a Pi 1 Model B) or `-linux-arm64.tar.gz` for 64-bit Pi OS on a Pi 3 or later
 (`cat /proc/device-tree/model` says which Pi it is), or build both with `./scripts/build.sh`. Copy it over:
 
 ```bash
-scp LuminexCommission-<version>-linux-armv6.tar.gz pi@<pi-address>:
+scp LightingNetworkTools-<version>-linux-armv6.tar.gz pi@<pi-address>:
 ```
 
 On the Pi, unpack it, rename it and save the PIN that iPads and laptops will sign in with:
 
 ```bash
-tar -xzf LuminexCommission-*-linux-armv6.tar.gz && mv LuminexCommission-*-linux-armv6 LuminexCommission
+tar -xzf LightingNetworkTools-*-linux-armv6.tar.gz && mv LightingNetworkTools-*-linux-armv6 LightingNetworkTools
 ```
 
 ```bash
-./LuminexCommission --save-pin 123456
+./LightingNetworkTools --save-pin 123456
 ```
 
 Then create `/etc/systemd/system/luminex-commission.service`:
 
 ```ini
 [Unit]
-Description=Luminex Commission
+Description=Lighting Network Tools
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=pi
-ExecStart=/home/pi/LuminexCommission --no-open
+ExecStart=/home/pi/LightingNetworkTools --no-open
 Restart=always
 RestartSec=3
 
@@ -314,13 +314,13 @@ running job, a dry-run entry, or an address no adapter on this computer can reac
 ## Run
 
 ```bash
-DRY_RUN=1 ./dist/LuminexCommission-<version>-macos-arm64.command     # safe
-./dist/LuminexCommission-<version>-macos-arm64.command               # live (or double-click it), opens http://localhost:3800
+DRY_RUN=1 ./dist/LightingNetworkTools-<version>-macos-arm64.command     # safe
+./dist/LightingNetworkTools-<version>-macos-arm64.command               # live (or double-click it), opens http://localhost:3800
 go run .                                                             # from source (Go 1.25+)
 ```
 
 **One copy at a time.** Started while a copy is already running (a Pi's service, or the Terminal window or menu bar
-copy still up after the browser tab was closed), it prints `Luminex Commission is already running at
+copy still up after the browser tab was closed), it prints `Lighting Network Tools is already running at
 http://localhost:3800`, opens that page (unless `--no-open`) and exits, instead of starting a second copy on 3801: two
 copies would both scan and run jobs, and only one can hold UDP 6454 for RDM. It asks the busy port's `/api/state`, so
 it also finds a copy of an older version (and says when the versions differ). A copy in the other mode (`DRY_RUN=1`
@@ -336,13 +336,13 @@ it executable. They are not notarised: the first time, use System Settings → P
 Security → Open Anyway, or run `xattr -d com.apple.quarantine <file>` once. Build with `./scripts/build.sh` or `scripts\build.bat`.
 
 **The Mac app.** `./scripts/build-mac-app.sh` (a Mac with the Xcode command line tools; `build.sh` runs it too) makes
-`dist/Luminex Commission.app` and `dist/LuminexCommission-<version>-macos-app.zip`: the same program for Apple silicon
+`dist/Lighting Network Tools.app` and `dist/LightingNetworkTools-<version>-macos-app.zip`: the same program for Apple silicon
 and Intel, built with cgo for a menu bar icon (`app_darwin.go`, `app_darwin.m`), with the icon in `icon/`. Started from
-the app there is no Terminal window: the log is `~/Library/Logs/LuminexCommission.log` (the run before is kept as
-`LuminexCommission.previous.log`), and the menu bar icon (a symbol of three joined dots with the letters LC) has Open in Browser, Show Log and Quit. Clicking the app again
+the app there is no Terminal window: the log is `~/Library/Logs/LightingNetworkTools.log` (the run before is kept as
+`LightingNetworkTools.previous.log`), and the menu bar icon (a symbol of three joined dots with the letters LC) has Open in Browser, Show Log and Quit. Clicking the app again
 while it runs opens the page. macOS asks once to allow it on the local network (System Settings → Privacy & Security →
 Local Network); until that is allowed the scan cannot send and the log shows `no route to host`. Options go through
-`open`: `open "Luminex Commission.app" --env DRY_RUN=1 --args --no-open`. The binary inside, started from a shell,
+`open`: `open "Lighting Network Tools.app" --env DRY_RUN=1 --args --no-open`. The binary inside, started from a shell,
 behaves as the `.command` does.
 
 ## Real hardware

@@ -72,8 +72,8 @@ jobs:
       - name: build both apps for the simulator
         run: |
           set -e
-          for scheme in LuminexCommission LuminexCommissionLive; do
-            xcodebuild -project ios/LuminexCommission.xcodeproj -scheme "$scheme" \
+          for scheme in LightingNetworkTools LightingNetworkToolsLive; do
+            xcodebuild -project ios/LightingNetworkTools.xcodeproj -scheme "$scheme" \
               -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/DerivedData \
               CODE_SIGNING_ALLOWED=NO build | tail -3
           done

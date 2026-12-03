@@ -1,5 +1,5 @@
 'use strict';
-// Luminex IP Setup — browser side. All state comes from the server over one
+// Lighting Network Tools device list — browser side. All state comes from the server over one
 // EventSource; the page renders it. History and the numbering setup live in localStorage.
 
 // A script error on a page nobody can open a console on (an iPad) used to show as a button that does nothing. Each

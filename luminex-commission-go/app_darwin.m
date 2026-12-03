@@ -35,7 +35,7 @@
   [menu addItemWithTitle:@"Open in Browser" action:@selector(openPage:) keyEquivalent:@""].target = self;
   [menu addItemWithTitle:@"Show Log" action:@selector(showLog:) keyEquivalent:@""].target = self;
   [menu addItem:[NSMenuItem separatorItem]];
-  [menu addItemWithTitle:@"Quit Luminex Commission" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
+  [menu addItemWithTitle:@"Quit Lighting Network Tools" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
   self.item.menu = menu;
 }
 

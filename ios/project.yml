@@ -1,11 +1,11 @@
 # The iPad app around the Go server. ios/build.sh makes build/Lntmobile.xcframework
 # (gomobile), the icons and version (Generated/), then runs xcodegen to make
-# LuminexCommission.xcodeproj from this file. None of those are kept in git.
+# LightingNetworkTools.xcodeproj from this file. None of those are kept in git.
 #
 # Two apps from the same code, installed side by side:
-#   LuminexCommission      "Commission"       dry run: no write reaches a device
-#   LuminexCommissionLive  "Commission LIVE"  live: resets, IP changes and sACN output are real
-name: LuminexCommission
+#   LightingNetworkTools      "Commission"       dry run: no write reaches a device
+#   LightingNetworkToolsLive  "Commission LIVE"  live: resets, IP changes and sACN output are real
+name: LightingNetworkTools
 options:
   deploymentTarget:
     iOS: "16.0"
@@ -18,7 +18,7 @@ targetTemplates:
     type: application
     platform: iOS
     sources:
-      - LuminexCommission
+      - LightingNetworkTools
       - path: Generated/Assets.xcassets
     dependencies:
       - framework: build/Lntmobile.xcframework
@@ -48,7 +48,7 @@ targetTemplates:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # iOS asks the user before the app may talk to the local network, with this text.
-        NSLocalNetworkUsageDescription: Luminex Commission finds and configures Luminex nodes and switches on this network.
+        NSLocalNetworkUsageDescription: Lighting Network Tools finds and configures Luminex nodes and switches on this network.
         # Bonjour types the app browses for. Without the multicast entitlement this is
         # the only mDNS iOS allows, and only through Apple's own API, not a raw socket.
         NSBonjourServices:
@@ -56,20 +56,20 @@ targetTemplates:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true # plain HTTP to 127.0.0.1 and to the devices
 targets:
-  LuminexCommission:
+  LightingNetworkTools:
     templates: [CommissionApp]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.technickirl.luminexcommission
-        PRODUCT_NAME: Luminex Commission
-        APP_DISPLAY_NAME: Commission
+        PRODUCT_BUNDLE_IDENTIFIER: com.technickirl.lightingnetworktools
+        PRODUCT_NAME: Lighting Network Tools
+        APP_DISPLAY_NAME: LNT
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  LuminexCommissionLive:
+  LightingNetworkToolsLive:
     templates: [CommissionApp]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.technickirl.luminexcommission.live
-        PRODUCT_NAME: Luminex Commission LIVE
-        APP_DISPLAY_NAME: Commission LIVE
+        PRODUCT_BUNDLE_IDENTIFIER: com.technickirl.lightingnetworktools.live
+        PRODUCT_NAME: Lighting Network Tools LIVE
+        APP_DISPLAY_NAME: LNT LIVE
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIconLive
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: [$(inherited), LIVE]

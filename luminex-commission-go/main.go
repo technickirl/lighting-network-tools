@@ -1,10 +1,10 @@
 package main
 
-// Luminex Commission: one tool for the whole job. Scan, address and name devices,
+// Lighting Network Tools: one tool for the whole job. Scan, address and name devices,
 // factory reset them, and open any node's configure page from the same list.
 //
-//   ./LuminexCommission                 normal
-//   DRY_RUN=1 ./LuminexCommission       log write requests instead of sending them
+//   ./LightingNetworkTools                 normal
+//   DRY_RUN=1 ./LightingNetworkTools       log write requests instead of sending them
 //   --no-open                           don't launch the browser
 //   --port N                            listen on a specific port (default 3800)
 //   --no-lan                            start with access from other devices off
@@ -124,11 +124,11 @@ func alreadyRunning(r running, port int, noOpen bool) int {
 	code := 0
 	fmt.Println()
 	if r.DryRun != luminex.DryRun {
-		fmt.Printf("  Luminex Commission v%s is already running at %s in %s mode.\n", r.Version, url, mode(r.DryRun))
+		fmt.Printf("  Lighting Network Tools v%s is already running at %s in %s mode.\n", r.Version, url, mode(r.DryRun))
 		fmt.Printf("  Quit it first to start in %s mode.\n", mode(luminex.DryRun))
 		code = 1
 	} else {
-		fmt.Printf("  Luminex Commission is already running at %s\n", url)
+		fmt.Printf("  Lighting Network Tools is already running at %s\n", url)
 		if r.Version != version {
 			fmt.Printf("  That copy is v%s and this is v%s: quit it first to use this one.\n", r.Version, version)
 		}
@@ -210,7 +210,7 @@ func main() {
 	}
 	fmt.Println()
 	fmt.Println("  ┌──────────────────────────────────────────┐")
-	fmt.Printf("  │  Luminex Commission v%-20s│\n", version)
+	fmt.Printf("  │  Lighting Network Tools v%-20s│\n", version)
 	fmt.Printf("  │  %-40s│\n", url)
 	fmt.Printf("  │  %-40s│\n", mode)
 	fmt.Println("  └──────────────────────────────────────────┘")
@@ -249,7 +249,7 @@ func main() {
 	}
 	if app {
 		go serve()
-		title := "Luminex Commission " + version
+		title := "Lighting Network Tools " + version
 		if luminex.DryRun {
 			title += " (DRY RUN)"
 		}

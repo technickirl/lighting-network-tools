@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:$PATH"
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
 ARGS=(--arch amd64 --out rsrc --manifest cli --icon icon/windows.png
-      --product-name "Luminex Commission" --file-description "Luminex Commission")
+      --product-name "Lighting Network Tools" --file-description "Lighting Network Tools")
 # Windows wants numbers here; a build with no tag goes without.
 case "$VERSION" in [0-9]*) ARGS+=(--product-version "$VERSION" --file-version "$VERSION") ;; esac
 env -u GOOS -u GOARCH -u CGO_ENABLED go run github.com/tc-hib/go-winres@v0.3.3 simply "${ARGS[@]}"
