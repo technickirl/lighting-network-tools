@@ -50,3 +50,30 @@ jobs:
         run: go vet ./luminex-commission-go
       - name: build the Mac app
         run: ./luminex-commission-go/scripts/build-mac-app.sh
+
+  # The iPad app: the Go server bound with gomobile, then both apps (dry run and LIVE)
+  # built for the simulator with signing off, so a change that breaks iOS shows here.
+  ipad-app:
+    name: ipad app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build.sh takes the version from the v* tag
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: tools
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+          brew install xcodegen
+      - name: framework, icons and Xcode project
+        run: ./ios/build.sh
+      - name: build both apps for the simulator
+        run: |
+          set -e
+          for scheme in LuminexCommission LuminexCommissionLive; do
+            xcodebuild -project ios/LuminexCommission.xcodeproj -scheme "$scheme" \
+              -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/DerivedData \
+              CODE_SIGNING_ALLOWED=NO build | tail -3
+          done

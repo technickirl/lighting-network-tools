@@ -1,0 +1,5 @@
+// Settings shared by both apps. The two files below are made by build.sh and not
+// kept in git: Local.xcconfig holds your signing team (DEVELOPMENT_TEAM = ...),
+// Generated/Version.xcconfig the version (MARKETING_VERSION, CURRENT_PROJECT_VERSION).
+#include? "Local.xcconfig"
+#include? "Generated/Version.xcconfig"

@@ -764,7 +764,9 @@ function renderButtons() {
   parts.push(`<span class="ok">${c.ok} ${job.kind === 'reset' ? 'reset' : 'addressed'} ✓</span>`, `<span class="fail">${c.failed} failed</span>`);
   if (c.needsPassword) parts.push(`<span class="pend">${c.needsPassword} need password</span>`);
   if (c.pending) parts.push(`<span class="pend">${c.pending} in progress</span>`);
-  els.summary.innerHTML = (job.done ? 'Finished: ' : 'Running: ') + parts.join(' · ') + ` of ${c.total}`;
+  // On an iPad the whole tool lives in the app, and iPadOS pauses an app soon after it leaves the screen.
+  const pauseNote = !job.done && state.discovery?.platform === 'ios' ? ' · <span class="pend">keep this app open until it finishes: iPadOS pauses it in the background</span>' : '';
+  els.summary.innerHTML = (job.done ? 'Finished: ' : 'Running: ') + parts.join(' · ') + ` of ${c.total}` + pauseNote;
   els.summary.classList.remove('hidden');
 }
 
