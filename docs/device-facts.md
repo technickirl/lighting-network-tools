@@ -261,6 +261,9 @@ its node to the new address.
   stopped (three Stream_Terminated packets). `outputFrames` kept counting, and after the node's stream activity
   time (6 s here) the port read `streaming_continues`: it holds the last levels on the DMX line. The sACN view on
   the same computer showed the source as lost / stopped at once. Whether a fixture moved was not watched.
+  **Unicast** (sACN control's Send to: Luminex nodes, 3 Dec 2026, for the iPad build) sends the same packets to each
+  node's own address on UDP 5568 instead of the group. Not yet sent to a real node: whether a LumiNode takes sACN data
+  and universe discovery sent to its own address, as E1.31 allows, is still to be checked on a rig.
 - RDM slots, for patching a fixture on sACN control (25 Nov 2026): `GET SLOT_INFO` (0x0120) answers five octets a
   slot (offset, slot type, slot label ID) and `GET SLOT_DESCRIPTION` (0x0121, the slot's offset) its name. The label
   IDs in `internal/nodeconfig/rdm_slots.go` are E1.20 table C-2 written from memory (0x0001 intensity, 0x0202 cyan,
