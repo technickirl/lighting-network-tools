@@ -187,6 +187,55 @@ func TestSequenceCounting(t *testing.T) {
 	}
 }
 
+// Priority packets (0xDD) between level packets, with one sequence for both (as
+// E1.31 asks) or one each (as some sources send): no level packet looks late.
+func TestPriorityPacketsKeepLevelSequence(t *testing.T) {
+	ip := net.IPv4(10, 0, 0, 1)
+	for _, c := range []struct {
+		name      string
+		seqs      []byte // level, priority, level, priority, ...
+		lost, ooo int
+		level     byte
+	}{
+		{"shared", []byte{1, 2, 3, 4, 5}, 0, 0, 3},
+		{"apart", []byte{1, 1, 2, 2, 3}, 0, 0, 3},
+		{"shared with two lost", []byte{1, 2, 3, 4, 7}, 2, 0, 3},
+	} {
+		r, _ := testReceiver()
+		for i, seq := range c.seqs {
+			d := Data{CID: cid(1), Priority: 100, Seq: seq, Universe: 1, Slots: []byte{byte(i/2 + 1)}}
+			if i%2 == 1 {
+				d.StartCode, d.Slots = 0xDD, []byte{200}
+			}
+			r.handle(d.Marshal(), ip)
+		}
+		s := r.Universe(1).Sources[0]
+		if s.Lost != c.lost || s.OutOfOrder != c.ooo || levelsOf(t, s.Levels)[0] != c.level {
+			t.Errorf("%s: lost %d, late %d, level %d; want %d, %d, %d", c.name, s.Lost, s.OutOfOrder, levelsOf(t, s.Levels)[0], c.lost, c.ooo, c.level)
+		}
+	}
+}
+
+// A source that stops sending levels but goes on with priority packets is not live.
+func TestPriorityPacketsAloneAreNotLive(t *testing.T) {
+	r, now := testReceiver()
+	ip := net.IPv4(10, 0, 0, 1)
+	r.handle(Data{CID: cid(1), Priority: 100, Seq: 1, Universe: 1, Slots: []byte{99}}.Marshal(), ip)
+	for seq := byte(2); seq < 8; seq++ {
+		*now = now.Add(time.Second)
+		r.handle(Data{CID: cid(1), Priority: 100, Seq: seq, Universe: 1, StartCode: 0xDD, Slots: []byte{200}}.Marshal(), ip)
+	}
+	u := r.Universe(1)
+	if u.Sources[0].Live || levelsOf(t, u.Merged)[0] != 0 || u.Sources[0].AgeMs < 6000 {
+		t.Errorf("levels from 6 s ago still count: %+v", u.Sources[0])
+	}
+	// Levels again: live, with a fresh sequence.
+	r.handle(Data{CID: cid(1), Priority: 100, Seq: 1, Universe: 1, Slots: []byte{42}}.Marshal(), ip)
+	if u = r.Universe(1); !u.Sources[0].Live || levelsOf(t, u.Merged)[0] != 42 || u.Sources[0].OutOfOrder != 0 {
+		t.Errorf("levels back: %+v", u.Sources[0])
+	}
+}
+
 func TestTerminatedAndPerAddressPriority(t *testing.T) {
 	r, _ := testReceiver()
 	ip := net.IPv4(10, 0, 0, 1)

@@ -31,12 +31,19 @@ const (
 )
 
 type source struct {
-	cid        CID
-	name, ip   string
-	priority   uint8
-	sync       uint16
-	seq        uint8
+	cid      CID
+	name, ip string
+	priority uint8
+	sync     uint16
+	// Level packets (start code 0) keep their own sequence and time, so a per-address
+	// priority packet can neither make the next level packet look late nor keep
+	// levels live after they stopped. E1.31 counts one sequence per universe across
+	// start codes, but some sources count each start code apart: both work here.
+	seq        uint8 // last level packet's
 	seqKnown   bool
+	otherSeq   uint8 // last packet's with any other start code
+	otherKnown bool
+	between    int // packets with another start code since the last level packet
 	preview    bool
 	terminated bool
 	pap        bool // sends per-address priority (start code 0xDD)
@@ -46,10 +53,16 @@ type source struct {
 	lost       int
 	outOfOrder int
 	first      time.Time
-	last       time.Time
+	last       time.Time // any packet
+	levelLast  time.Time // the last level packet
 	winStart   time.Time
 	winCount   int
 	fps        float64
+}
+
+// levelsLive says level packets are still coming: other start codes do not count.
+func (s *source) levelsLive(now time.Time) bool {
+	return !s.levelLast.IsZero() && now.Sub(s.levelLast) <= liveFor
 }
 
 type discovered struct {
@@ -300,26 +313,43 @@ func (r *Receiver) handle(b []byte, from net.IP) {
 			s = &source{cid: p.CID, first: now, winStart: now}
 			if keep != nil {
 				s.lost, s.outOfOrder, s.packets, s.first = keep.lost, keep.outOfOrder, keep.packets, keep.first
-				s.levels, s.slots, s.pap = keep.levels, keep.slots, keep.pap
+				s.levels, s.slots, s.pap, s.levelLast = keep.levels, keep.slots, keep.pap, keep.levelLast
 			}
 			srcs[p.CID] = s
 		}
-		if s.seqKnown {
-			// E1.31 6.7.2: a packet up to 20 behind the last one is late and is dropped.
-			if diff := int8(p.Seq - s.seq); diff <= 0 && diff > -20 {
-				s.outOfOrder++
-				return
-			} else if diff > 1 {
-				s.lost += int(diff) - 1
-			}
+		level := p.StartCode == 0
+		if level && s.seqKnown && now.Sub(s.levelLast) > liveFor {
+			s.seqKnown = false // only other start codes for a while: level numbers start again
 		}
-		s.seq, s.seqKnown = p.Seq, true
+		// E1.31 6.7.2: a packet up to 20 behind the last one is late and is dropped.
+		late := func(last uint8) int8 { return int8(p.Seq - last) }
+		if level {
+			if s.seqKnown {
+				if diff := late(s.seq); diff <= 0 && diff > -20 {
+					s.outOfOrder++
+					return
+				} else if gap := int(diff) - 1 - s.between; diff > 1 && gap > 0 {
+					s.lost += gap // the other start codes' packets filled part of the gap
+				}
+			}
+			s.seq, s.seqKnown, s.between = p.Seq, true, 0
+		} else {
+			if s.otherKnown {
+				if diff := late(s.otherSeq); diff <= 0 && diff > -20 {
+					s.outOfOrder++
+					return
+				}
+			}
+			s.otherSeq, s.otherKnown = p.Seq, true
+			s.between++
+		}
 		s.name, s.ip, s.priority, s.sync, s.last = p.Source, from.String(), p.Priority, p.Sync, now
 		s.preview = p.Options&OptPreview != 0
 		s.terminated = p.Options&OptTerminated != 0
 		s.packets++
 		switch p.StartCode {
 		case 0:
+			s.levelLast = now
 			s.levels = [512]byte{}
 			copy(s.levels[:], p.Slots)
 			s.slots = len(p.Slots)
@@ -400,7 +430,7 @@ func (r *Receiver) universe(u uint16, want map[uint16]bool, levels bool) Univers
 			delete(srcs, cid)
 			continue
 		}
-		if age <= liveFor && !s.terminated && !s.preview {
+		if s.levelsLive(now) && !s.terminated && !s.preview {
 			live = append(live, s)
 			top = max(top, int(s.priority))
 		}
@@ -421,9 +451,12 @@ func (r *Receiver) universe(u uint16, want map[uint16]bool, levels bool) Univers
 	})
 	for _, s := range list {
 		age := now.Sub(s.last)
+		if !s.levelLast.IsZero() {
+			age = now.Sub(s.levelLast) // how old the levels shown are
+		}
 		si := SourceInfo{
 			CID: s.cid.String(), Name: s.name, IP: s.ip, Priority: int(s.priority), Slots: s.slots,
-			Live: age <= liveFor && !s.terminated, AgeMs: age.Milliseconds(), Preview: s.preview, Terminated: s.terminated,
+			Live: s.levelsLive(now) && !s.terminated, AgeMs: age.Milliseconds(), Preview: s.preview, Terminated: s.terminated,
 			PerAddressPriority: s.pap, Sync: int(s.sync), Lost: s.lost, OutOfOrder: s.outOfOrder,
 		}
 		if si.Live {

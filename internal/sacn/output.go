@@ -480,6 +480,33 @@ func (o *output) fade(id, seq int, u uint16, from, to map[int]byte, over time.Du
 	}
 }
 
+// refits checks that the fixtures patched with a profile still fit when it is saved
+// as p: a profile that grows must not run a fixture past 512 or into its neighbour,
+// whose channels Highlight, Remove and the defaults would then write.
+func (o *output) refits(p Profile) error {
+	n := len(p.Channels)
+	size := func(f Fixture) int {
+		if strings.EqualFold(f.Profile, p.Name) {
+			return n
+		}
+		return o.footprint(f)
+	}
+	for _, f := range o.fixtures {
+		if !strings.EqualFold(f.Profile, p.Name) {
+			continue
+		}
+		if last := f.Address + n - 1; last > 512 {
+			return fmt.Errorf("%q (universe %d, address %d) would run to %d, past 512, with %d channels: move or remove it first", f.Name, f.Universe, f.Address, last, n)
+		}
+		for _, g := range o.fixtures {
+			if g.ID != f.ID && g.Universe == f.Universe && f.Address < g.Address+size(g) && g.Address < f.Address+n {
+				return fmt.Errorf("with %d channels %q (universe %d, channels %d-%d) would overlap %q: move or remove one of them first", n, f.Name, f.Universe, f.Address, f.Address+n-1, g.Name)
+			}
+		}
+	}
+	return nil
+}
+
 // clash names a patched fixture that shares a channel with the range, if any.
 func (o *output) clash(universe, address, footprint, exceptID int) string {
 	for _, f := range o.fixtures {
@@ -927,6 +954,9 @@ func mountOutput(mux *http.ServeMux) {
 				if strings.EqualFold(b.Name, p.Name) {
 					return fmt.Errorf("%q is a built-in profile: save yours under another name", b.Name)
 				}
+			}
+			if err := o.refits(p); err != nil {
+				return err
 			}
 			replaced := false
 			for i := range o.profiles {
