@@ -41,6 +41,8 @@ type settings struct {
 	Interface string `json:"interface,omitempty"`
 	Priority  *int   `json:"priority,omitempty"`
 	Name      string `json:"name,omitempty"`
+	// SendTo is multicast or unicast (to the Luminex nodes); empty is the platform's default.
+	SendTo string `json:"sendTo,omitempty"`
 }
 
 func loadSettings() settings {

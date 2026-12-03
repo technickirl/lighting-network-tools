@@ -117,6 +117,7 @@
         <div class="muted groups-help">A small sACN source for testing a rig without a console: patch fixtures, set levels, then <strong>Start output</strong>. Nothing is sent until then, and it never starts by itself. While it is sending, any node listening to these universes puts the levels on its outputs.</div>
         <div id="soBar" class="so-bar">
           <span id="soState" class="so-state">OUTPUT OFF</span>
+          <label>Send to <select id="soSendTo"><option value="multicast">multicast</option><option value="unicast">Luminex nodes (unicast)</option></select></label>
           <label>From <select id="soIface"></select></label>
           <label>Priority <input type="text" inputmode="numeric" id="soPriority" value="100" autocomplete="off"></label>
           <label>Name <input type="text" id="soName" maxlength="63" autocomplete="off"></label>
@@ -125,6 +126,7 @@
           <button class="btn btn-danger" id="btnSoStop" disabled>Stop output</button>
           <button class="btn" id="btnSoClear" disabled>Clear all levels</button>
         </div>
+        <div id="soDest" class="muted so-dest hidden"></div>
         <div id="soBanner" class="banner hidden"></div>
         <!-- A chip per universe in the output: the tick box is whether it is sent, the name shows its fixtures. -->
         <div class="so-uni">
