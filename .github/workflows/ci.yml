@@ -71,7 +71,7 @@ jobs:
         run: ./ios/build.sh
       - name: build both apps for the simulator
         run: |
-          set -e
+          set -eo pipefail
           for scheme in LightingNetworkTools LightingNetworkToolsLive; do
             xcodebuild -project ios/LightingNetworkTools.xcodeproj -scheme "$scheme" \
               -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/DerivedData \

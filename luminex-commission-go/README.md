@@ -316,7 +316,7 @@ running job, a dry-run entry, or an address no adapter on this computer can reac
 ```bash
 DRY_RUN=1 ./dist/LightingNetworkTools-<version>-macos-arm64.command     # safe
 ./dist/LightingNetworkTools-<version>-macos-arm64.command               # live (or double-click it), opens http://localhost:3800
-go run .                                                             # from source (Go 1.25+)
+go run .                                                             # from source (Go 1.26+)
 ```
 
 **One copy at a time.** Started while a copy is already running (a Pi's service, or the Terminal window or menu bar

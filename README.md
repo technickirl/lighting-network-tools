@@ -51,7 +51,7 @@ turn it off on a network you do not trust. Details are in
 ## Build and test
 
 ```bash
-go build ./... && go vet ./... && go test ./...     # Go 1.25+
+go build ./... && go vet ./... && go test ./...     # Go 1.26+
 cd luminex-commission-go && go run . --no-open       # dev run; --port N to move it
 ./luminex-commission-go/scripts/build.sh             # binaries into luminex-commission-go/dist/
 ```

@@ -27,6 +27,7 @@ const soLevels = {};           // universe → Uint8Array(512), this page's copy
 const soHold = new Map();      // "universe:address" → time until which the server's level is ignored
 const soQueue = new Map();     // universe → Map(address → level) waiting to be posted
 let soFlushTimer = null;
+let soFlushing = null;         // the post of the queue that is under way, so Clear can wait for it
 const soOpen = new Set();      // fixture ids whose other channels are shown
 const soPick = new Set();      // selected fixture ids: the one at the lowest address is their master
 let soTilesSig = '', soProfilesSig = '', soIfaceSig = '', soProfileOptsSig = '', soGridSig = '';
@@ -91,14 +92,37 @@ function soSet(u, pairs) {
   soDrawLevels();
 }
 
-async function soFlush() {
+function soFlush() {
   soFlushTimer = null;
   const batches = [...soQueue.entries()];
   soQueue.clear();
-  for (const [u, q] of batches) {
-    try { await soPost('levels', { universe: u, set: [...q.entries()] }); soError = ''; }
-    catch (e) { soError = 'Could not set levels: ' + e.message; soRender(); }
+  const prev = soFlushing;
+  const run = (async () => {
+    await prev;                // posts go out in the order they were made
+    for (const [u, q] of batches) {
+      try { await soPost('levels', { universe: u, set: [...q.entries()] }); soError = ''; }
+      catch (e) { soError = 'Could not set levels: ' + e.message; soRender(); }
+    }
+  })();
+  soFlushing = run;
+  run.finally(() => { if (soFlushing === run) soFlushing = null; });
+  return run;
+}
+
+// Clear drops the fader moves still waiting to be posted and goes out after any post
+// already under way, so a move made just before it cannot bring a cleared level back.
+async function soClear() {
+  for (;;) {
+    clearTimeout(soFlushTimer);
+    soFlushTimer = null;
+    soQueue.clear();
+    soHold.clear();
+    const f = soFlushing;
+    if (!f) break;
+    await f;
+    if (soFlushing === f) soFlushing = null;
   }
+  await soCommand('clear');
 }
 
 // ─── The output bar ─────────────────────────────────────────────────────────
@@ -772,7 +796,7 @@ soEls.start.addEventListener('click', () => {
   soCommand('start', { sendTo: uni ? 'unicast' : 'multicast', destinations: uni ? soNodeIPs() : [], interface: uni ? '' : soEls.iface.value, priority: Number(soEls.priority.value), name: soEls.name.value });
 });
 soEls.stop.addEventListener('click', () => { if (!soEls.stop.disabled) soCommand('stop'); });
-soEls.clear.addEventListener('click', () => { if (!soEls.clear.disabled) { soHold.clear(); soCommand('clear'); } });
+soEls.clear.addEventListener('click', () => { if (!soEls.clear.disabled) soClear(); });
 soEls.priority.addEventListener('input', soRender);
 soEls.iface.addEventListener('change', soRender);
 soEls.sendTo.addEventListener('change', soRender);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cross-compile the Go edition for macOS (arm64, x64), Windows (x64) and a Raspberry
 # Pi (linux-armv6 for 32-bit Pi OS on any Pi, linux-arm64 for 64-bit) into dist/.
-# Needs Go 1.25+ (brew install go). Run from anywhere:  ./scripts/build.sh
+# Needs Go 1.26+ (brew install go). Run from anywhere:  ./scripts/build.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:$PATH"
