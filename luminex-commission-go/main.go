@@ -18,13 +18,12 @@ package main
 
 import (
 	"fmt"
+	"github.com/technickirl/lighting-network-tools/internal/app"
 	"github.com/technickirl/lighting-network-tools/internal/commission"
 	"github.com/technickirl/lighting-network-tools/internal/luminex"
-	"github.com/technickirl/lighting-network-tools/internal/nodeconfig"
 	"github.com/technickirl/lighting-network-tools/internal/sacn"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -53,33 +52,9 @@ func openBrowser(url string) {
 	}
 }
 
-const configurePath = "/configure/"
-
-// newMux puts the device list at / and the node configure page's files under
-// /configure/: the device list's page loads them into its Node view. /configure/
-// itself was a page of its own before 2.0.0, so an old bookmark or open tab is
-// sent to the same node in the Node view.
-// The sACN view is a tab of the device list's page; its API is /api/sacn.
+// newMux is the whole web server (internal/app, shared with the iPad app).
 func newMux(opts commission.Options) *http.ServeMux {
-	mux := http.NewServeMux()
-	opts.Version, opts.Title, opts.ConfigureURL = version, appTitle, configurePath
-	commission.Mount(mux, opts)
-	nodeconfig.Mount(mux, nodeconfig.Options{Locked: commission.Locked, Serial: commission.SerialAt, Version: version})
-	sacn.Mount(mux)
-	page := http.StripPrefix(configurePath, http.FileServer(http.FS(nodeconfig.Assets())))
-	mux.HandleFunc(configurePath, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path == configurePath {
-			to := "/"
-			if ip := r.URL.Query().Get("ip"); ip != "" {
-				to += "#" + url.Values{"node": {ip}, "id": {r.URL.Query().Get("id")}}.Encode()
-			}
-			http.Redirect(w, r, to, http.StatusFound)
-			return
-		}
-		page.ServeHTTP(w, r)
-	})
-	return mux
+	return app.NewMux(version, opts)
 }
 
 // savePIN is --save-pin: it saves the PIN other devices sign in with (or
