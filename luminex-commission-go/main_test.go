@@ -51,7 +51,7 @@ func TestBothPagesAndAPIsOnOneServer(t *testing.T) {
 		{"/configure/nodeconfig.js", 200, "function renderProcessBlocks"},
 		{"/configure/nodeconfig.css", 200, "--amber"},
 		{"/api/state", 200, `"configureUrl":"/configure/"`},
-		{"/api/state", 200, `"title":"Luminex Commission"`},
+		{"/api/state", 200, `"title":"Lighting Network Tools"`},
 		{"/api/node/bad_host!/snapshot", 400, "bad device address"},
 		{"/api/nope", 404, "Unknown API route"},
 	} {

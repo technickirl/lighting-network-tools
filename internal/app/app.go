@@ -1,4 +1,4 @@
-// Package app is Luminex Commission's web server without the program around it:
+// Package app is Lighting Network Tools' web server without the program around it:
 // the device list, the node configure page and sACN on one mux. The desktop
 // build (luminex-commission-go) and the iPad app (mobile/lntmobile) both serve it.
 package app
@@ -14,7 +14,7 @@ import (
 
 // Title is the tool's name on the page and in /api/state, where a second launch
 // looks for it to find a copy already running.
-const Title = "Luminex Commission"
+const Title = "Lighting Network Tools"
 
 // ConfigurePath is where the node configure page's files are served.
 const ConfigurePath = "/configure/"

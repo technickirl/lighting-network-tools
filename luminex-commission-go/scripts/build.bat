@@ -1,5 +1,5 @@
 @echo off
-title Luminex Commission - Build
+title Lighting Network Tools - Build
 cd /d "%~dp0\.."
 where go >nul 2>&1 || (echo Go is not installed. Get it from https://go.dev/dl/ && pause && exit /b 1)
 if not exist dist mkdir dist
@@ -11,7 +11,7 @@ set VERSION=
 for /f "delims=" %%v in ('git describe --tags --abbrev=0 2^>nul') do set VERSION=%%v
 if defined VERSION set VERSION=%VERSION:v=%
 if not defined VERSION set VERSION=dev
-go build -trimpath -ldflags "-s -w -X main.version=%VERSION%" -o dist\LuminexCommission-%VERSION%-win-x64.exe .
+go build -trimpath -ldflags "-s -w -X main.version=%VERSION%" -o dist\LightingNetworkTools-%VERSION%-win-x64.exe .
 if %errorlevel% neq 0 (echo BUILD FAILED && pause && exit /b 1)
-echo SUCCESS: dist\LuminexCommission-%VERSION%-win-x64.exe
+echo SUCCESS: dist\LightingNetworkTools-%VERSION%-win-x64.exe
 pause

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/technickirl/lighting-network-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/technickirl/lighting-network-tools/actions/workflows/ci.yml)
 
-**Luminex Commission**: one tool for commissioning Luminex LumiNode / LumiCore nodes
+**Lighting Network Tools**: one tool for commissioning Luminex LumiNode / LumiCore nodes
 and GigaCore switches from a laptop on the same network. It is a single binary that
 serves a local web page and finds devices over mDNS (`_luminex._tcp`).
 
@@ -24,14 +24,14 @@ serves a local web page and finds devices over mDNS (`_luminex._tcp`).
 
 Ready-built binaries for Mac, Windows and Raspberry Pi are attached to each
 [release](https://github.com/technickirl/lighting-network-tools/releases). The
-operator's guide is `Luminex-Commission-Quick-Guide.pdf` (made from
+operator's guide is `Lighting-Network-Tools-Quick-Guide.pdf` (made from
 `docs/quick-guide.html`).
 
 The Mac builds are not notarised: before the first launch run
 `xattr -d com.apple.quarantine <file>`, or use System Settings → Privacy & Security →
 Open Anyway. The page opens at `http://localhost:3800`.
 
-On a Mac there are two forms. `…-macos-app.zip` holds **Luminex Commission.app** (one
+On a Mac there are two forms. `…-macos-app.zip` holds **Lighting Network Tools.app** (one
 app for Apple silicon and Intel): it has an icon, can sit in the Dock, and shows a menu
 bar icon while it runs (Open in Browser, Show Log, Quit) instead of a Terminal window.
 macOS asks once to let it find devices on the local network: choose Allow, or the scan

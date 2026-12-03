@@ -55,7 +55,7 @@ type Sender struct {
 
 // NewSender makes a stopped sender with a fresh CID.
 func NewSender() *Sender {
-	s := &Sender{name: "Luminex Commission", priority: DefaultPriority, levels: map[uint16]*[512]byte{}, off: map[uint16]bool{}, seq: map[uint16]uint8{}}
+	s := &Sender{name: "Lighting Network Tools", priority: DefaultPriority, levels: map[uint16]*[512]byte{}, off: map[uint16]bool{}, seq: map[uint16]uint8{}}
 	_, _ = rand.Read(s.cid[:])
 	return s
 }
@@ -270,7 +270,7 @@ func (s *Sender) Start(iface string, priority int, name string) error {
 		return fmt.Errorf("priority runs from 0 to 200")
 	}
 	if name == "" {
-		name = "Luminex Commission"
+		name = "Lighting Network Tools"
 	}
 	if len(name) > 63 {
 		return fmt.Errorf("the source name is at most 63 characters")

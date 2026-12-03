@@ -1,8 +1,8 @@
 name: Release
 
-# Push a tag like v1.0.1 and this builds Luminex Commission's five binaries and
+# Push a tag like v1.0.1 and this builds Lighting Network Tools' five binaries and
 # attaches them to a GitHub Release. Nobody needs Go installed to ship. Every file carries the
-# version in its name (LuminexCommission-1.0.1-macos-arm64.command) and reports it in
+# version in its name (LightingNetworkTools-1.0.1-macos-arm64.command) and reports it in
 # its UI. Mac files end in .command so a double-click opens them in Terminal; with
 # dots in the name Finder would otherwise take ".1-macos-arm64" for the extension.
 # Each Mac file ships inside a zip of the same name, because a browser drops the
@@ -32,7 +32,7 @@ jobs:
           mkdir -p out
           VERSION="${GITHUB_REF_NAME#v}"   # v1.0.5 -> 1.0.5, in every file name and in the binary
           build() { GOOS=$2 GOARCH=$3 GOARM=6 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "out/$4" "./$1"; }
-          tool=luminex-commission-go name=LuminexCommission
+          tool=luminex-commission-go name=LightingNetworkTools
           VERSION="$VERSION" ./$tool/scripts/windows-icon.sh   # the .exe's icon and version details
           build $tool darwin  arm64 $name-$VERSION-macos-arm64.command
           build $tool darwin  amd64 $name-$VERSION-macos-x64.command
@@ -56,7 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "Luminex Commission $GITHUB_REF_NAME" --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --title "Lighting Network Tools $GITHUB_REF_NAME" --generate-notes \
             --notes "Built by CI from tag $GITHUB_REF_NAME. Mac: unzip and double-click; the -macos-app zip is an app with a menu bar icon, the others run in Terminal. Raspberry Pi: see the Commission README. Builds are not notarised, so the first time use System Settings → Privacy & Security → Open Anyway, or \`xattr -d com.apple.quarantine <file>\`. Opens http://localhost:3800. Use DRY_RUN=1 for a first run on real hardware." \
             out/*
 

@@ -54,7 +54,7 @@ worked on every device, and the Gen1 name write (`POST /config/switchlegend`, th
 set all five switch names with description and ID unchanged.
 The Configure page's block EDIT dialog also worked there, with the block's inputs and
 outputs kept.
-The Luminex Commission build did the same `.8` to `.9` and back through its page,
+The Lighting Network Tools build did the same `.8` to `.9` and back through its page,
 and its Configure buttons on the device row and in the Addressed list opened the
 node at its new address. An open Configure tab locked during a job and followed
 its node to the new address.

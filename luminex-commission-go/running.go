@@ -20,6 +20,10 @@ import (
 
 const appTitle = app.Title
 
+// oldTitle is the tool's name before 2.3.0 (renamed 3 Dec 2026). A copy of an
+// older version still running answers with it, and is still this tool.
+const oldTitle = "Luminex Commission"
+
 // running is what a copy already listening on a port says about itself.
 type running struct {
 	Title   string `json:"title"`
@@ -27,8 +31,8 @@ type running struct {
 	DryRun  bool   `json:"dryRun"`
 }
 
-// commissionAt asks whatever holds 127.0.0.1:port whether it is Luminex
-// Commission. /api/state answers on every version since the first, behind
+// commissionAt asks whatever holds 127.0.0.1:port whether it is this tool.
+// /api/state answers on every version since the first, behind
 // luminex.LocalOnly (a GET naming 127.0.0.1 passes it), and carries the title
 // and version. Anything else on the port (another program, a refused or slow
 // answer, other JSON) is not a copy of this tool.
@@ -40,7 +44,7 @@ func commissionAt(port int) (running, bool) {
 	}
 	defer res.Body.Close()
 	var r running
-	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&r) != nil || r.Title != appTitle {
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&r) != nil || (r.Title != appTitle && r.Title != oldTitle) {
 		return running{}, false
 	}
 	return r, true

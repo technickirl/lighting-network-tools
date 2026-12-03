@@ -2,12 +2,12 @@
 # Builds what the iPad app's Xcode project needs, then the project itself:
 #   build/Lntmobile.xcframework   the Go server (gomobile), with the version compiled in
 #   Generated/                    icons, version, Info.plists
-#   LuminexCommission.xcodeproj   (xcodegen, from project.yml)
+#   LightingNetworkTools.xcodeproj   (xcodegen, from project.yml)
 # None of them are kept in git. Needs, once (from the repo, at go.mod's version):
 #   go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 #   brew install xcodegen
-# Then open ios/LuminexCommission.xcodeproj, pick the scheme (LuminexCommission is
-# dry run, LuminexCommissionLive is live) and run. VERSION=2.3.0 overrides the
+# Then open ios/LightingNetworkTools.xcodeproj, pick the scheme (LightingNetworkTools is
+# dry run, LightingNetworkToolsLive is live) and run. VERSION=2.3.0 overrides the
 # version, BUILD=42 the build number (TestFlight needs it to go up every upload).
 set -e
 cd "$(dirname "$0")"
@@ -19,12 +19,12 @@ if [ -z "$VERSION" ]; then
 fi
 VERSION=$(echo "${VERSION#v}" | sed -E 's/^([0-9]+(\.[0-9]+){0,2}).*/\1/')
 BUILD=${BUILD:-$(git rev-list --count HEAD)}
-echo "Luminex Commission for iPad $VERSION ($BUILD)"
+echo "Lighting Network Tools for iPad $VERSION ($BUILD)"
 
 # Your signing team lives in Local.xcconfig (git ignores it), so regenerating the
 # project keeps it. The first time, take it from a project Xcode already signed.
 if [ ! -f Local.xcconfig ]; then
-	team=$(grep -o 'DEVELOPMENT_TEAM = [A-Z0-9]*' LuminexCommission.xcodeproj/project.pbxproj 2>/dev/null | head -1 | awk '{print $3}')
+	team=$(grep -o 'DEVELOPMENT_TEAM = [A-Z0-9]*' LightingNetworkTools.xcodeproj/project.pbxproj 2>/dev/null | head -1 | awk '{print $3}')
 	echo "// Local signing settings, not kept in git." >Local.xcconfig
 	[ -n "$team" ] && echo "DEVELOPMENT_TEAM = $team" >>Local.xcconfig
 fi

@@ -102,7 +102,7 @@ func waitItem(t *testing.T, srv *httptest.Server, want string) Item {
 
 func TestMountServesPageAndAPI(t *testing.T) {
 	srv, _ := startFlow(t)
-	for path, want := range map[string]string{"/": "Luminex IP Setup", "/app.js": "EventSource", "/style.css": "--accent"} {
+	for path, want := range map[string]string{"/": "Lighting Network Tools", "/app.js": "EventSource", "/style.css": "--accent"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)

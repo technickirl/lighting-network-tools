@@ -1,6 +1,6 @@
-# Luminex Commission on a Raspberry Pi 5
+# Lighting Network Tools on a Raspberry Pi 5
 
-A Pi that boots straight into Luminex Commission, with fixed addresses on its wired port, and
+A Pi that boots straight into Lighting Network Tools, with fixed addresses on its wired port, and
 SSH and VNC for remote access. Written for a Pi 5 with a Waveshare PoE M.2 HAT+, but any Pi 5
 (or Pi 4) on 64-bit Raspberry Pi OS works the same. Used on a real Pi 5 (2 GB, Raspberry Pi OS
 64-bit, Debian 13) on 29 Nov 2026: setup, the service, both fixed addresses, SSH, VNC and device
@@ -79,8 +79,8 @@ the same network (for example `192.168.1.50/24` or `2.0.0.50/8`):
 - **SSH:** `ssh <user>@192.168.1.181`.
 
 The tool runs as a service all the time. Closing its window on the desktop only closes the page:
-open it again from the applications menu (**Luminex Commission**) or at `http://localhost:3800`.
-Don't start the `LuminexCommission` program by hand: that runs a second copy on port 3801.
+open it again from the applications menu (**Lighting Network Tools**) or at `http://localhost:3800`.
+Don't start the `LightingNetworkTools` program by hand: that runs a second copy on port 3801.
 
 On the Pi:
 

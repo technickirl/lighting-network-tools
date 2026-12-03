@@ -1,6 +1,6 @@
 # Lighting Network Tools: working notes (human or Claude)
 
-One tool, **Luminex Commission**: a single Go binary serving a local web UI on port
+One tool, **Lighting Network Tools**: a single Go binary serving a local web UI on port
 3800 for commissioning Luminex LumiNode / LumiCore nodes and GigaCore switches. It has
 a device list (scan, number, address, name, factory reset), a Configure page per node,
 and RDM fixtures over Art-Net. Read this before touching anything.
@@ -34,7 +34,7 @@ brew install go                                   # Go 1.26+ (golang.org/x/mobil
 go build ./... && go vet ./... && go test ./...   # from the root
 node internal/commission/combo_test.js            # the numbering planner
 cd luminex-commission-go && go run . --no-open    # dev run; --port N to move it
-./luminex-commission-go/scripts/build.sh          # dist/LuminexCommission-<version>-<platform>
+./luminex-commission-go/scripts/build.sh          # dist/LightingNetworkTools-<version>-<platform>
 ```
 
 Testing without hardware:
@@ -72,7 +72,7 @@ way: do not commit a real device's serial or MAC.
 ## Releases
 
 - **Every binary carries its version in its file name**:
-  `LuminexCommission-1.7.0-macos-arm64.command`. The version is the `v*` tag without
+  `LightingNetworkTools-1.7.0-macos-arm64.command`. The version is the `v*` tag without
   the `v` (`git describe` locally, the tag name in CI) and is also compiled into
   `main.version`, so the UI badge and the file name agree. `var version` in `main.go`
   is only the fallback for `go run .`; bump it when tagging.
@@ -83,13 +83,13 @@ way: do not commit a real device's serial or MAC.
   tag is pushed (`.github/workflows/release.yml`). Each Mac one goes in a zip and each
   Raspberry Pi one (`-linux-armv6`, `-linux-arm64`) in a `.tar.gz`, because a browser
   drops the executable flag from a raw download.
-- **The Mac app** (`LuminexCommission-<version>-macos-app.zip`, holding `Luminex
+- **The Mac app** (`LightingNetworkTools-<version>-macos-app.zip`, holding `Luminex
   Commission.app`) is the same program built with cgo, for a menu bar icon in place of
   the Terminal window (`app_darwin.go`, `app_darwin.m`; everything else builds
   `app_other.go`). cgo against Cocoa needs a Mac, so `scripts/build-mac-app.sh` runs
   on a macOS runner in CI; every other binary stays `CGO_ENABLED=0`. The app's name
   carries no version, so a Dock icon survives an update. Started from the bundle it
-  logs to `~/Library/Logs/LuminexCommission.log`, and macOS asks the user to allow it
+  logs to `~/Library/Logs/LightingNetworkTools.log`, and macOS asks the user to allow it
   on the local network before a scan can send. Icons are in
   `luminex-commission-go/icon/` (`artwork.jpg` is the source).
 - **The Windows `.exe` gets its icon and version details** from a `.syso` that
@@ -99,10 +99,10 @@ way: do not commit a real device's serial or MAC.
 - Mac binaries are ad-hoc signed, not notarised. Quarantine applies, so the first run
   needs `xattr -d com.apple.quarantine <file>` (run it before the first launch) or Open
   Anyway in Privacy & Security.
-- **The operator's quick guide** is `Luminex-Commission-Quick-Guide.pdf` (A4), made
+- **The operator's quick guide** is `Lighting-Network-Tools-Quick-Guide.pdf` (A4), made
   from `docs/quick-guide.html`. Edit the HTML when a release changes what the operator
   does, update its date and version line, and print it with headless Chrome:
-  `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer --print-to-pdf=Luminex-Commission-Quick-Guide.pdf docs/quick-guide.html`.
+  `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer --print-to-pdf=Lighting-Network-Tools-Quick-Guide.pdf docs/quick-guide.html`.
 
 To publish:
 

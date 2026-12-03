@@ -1,4 +1,4 @@
-// Luminex Commission for iPad: a web view onto the Go server running in the app.
+// Lighting Network Tools for iPad: a web view onto the Go server running in the app.
 // Everything the operator sees is the desktop build's page (internal/app).
 //
 // Two apps come from this code (project.yml): "Commission" is fixed in dry run,
@@ -125,6 +125,6 @@ enum Log {
         guard freopen(log.path, "a", stdout) != nil else { return }
         dup2(fileno(stdout), fileno(stderr))
         setvbuf(stdout, nil, _IOLBF, 0)
-        print("Luminex Commission \(LntmobileVersion()) for iPad, \(dryRun ? "DRY RUN" : "LIVE"), started \(Date())")
+        print("Lighting Network Tools \(LntmobileVersion()) for iPad, \(dryRun ? "DRY RUN" : "LIVE"), started \(Date())")
     }
 }

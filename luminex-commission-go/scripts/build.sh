@@ -14,15 +14,15 @@ mkdir -p dist
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
 VERSION="${VERSION:-dev}"
 LDFLAGS="-s -w -X main.version=$VERSION"
-echo "darwin/arm64";  GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LuminexCommission-$VERSION-macos-arm64.command" .
-echo "darwin/amd64";  GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LuminexCommission-$VERSION-macos-x64.command" .
+echo "darwin/arm64";  GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LightingNetworkTools-$VERSION-macos-arm64.command" .
+echo "darwin/amd64";  GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LightingNetworkTools-$VERSION-macos-x64.command" .
 VERSION="$VERSION" ./scripts/windows-icon.sh   # the .exe's icon and version details
-echo "windows/amd64"; GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LuminexCommission-$VERSION-win-x64.exe" .
-echo "linux/armv6";   GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LuminexCommission-$VERSION-linux-armv6" .
-echo "linux/arm64";   GOOS=linux GOARCH=arm64       go build -trimpath -ldflags "$LDFLAGS" -o "dist/LuminexCommission-$VERSION-linux-arm64" .
+echo "windows/amd64"; GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LightingNetworkTools-$VERSION-win-x64.exe" .
+echo "linux/armv6";   GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "$LDFLAGS" -o "dist/LightingNetworkTools-$VERSION-linux-armv6" .
+echo "linux/arm64";   GOOS=linux GOARCH=arm64       go build -trimpath -ldflags "$LDFLAGS" -o "dist/LightingNetworkTools-$VERSION-linux-arm64" .
 # Ad-hoc sign the Mac binaries so they run locally without "damaged" warnings.
 if command -v codesign >/dev/null; then
-  for f in dist/LuminexCommission-*-macos-*; do codesign --force --sign - "$f" 2>/dev/null || true; done
+  for f in dist/LightingNetworkTools-*-macos-*; do codesign --force --sign - "$f" 2>/dev/null || true; done
 fi
 # The Mac app (icon, menu bar icon) needs cgo and Cocoa, so only a Mac can build it.
 if [ "$(uname)" = "Darwin" ]; then VERSION="$VERSION" ./scripts/build-mac-app.sh; fi
