@@ -2,6 +2,7 @@ package sacn
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,23 +15,30 @@ import (
 	"github.com/technickirl/lighting-network-tools/internal/luminex"
 )
 
-// capture stands in for the network: every packet the sender would send.
+// capture stands in for the network: every packet the sender would send, and where to.
 type capture struct {
 	mu   sync.Mutex
 	pkts []any
-	to   []uint16
+	to   []string // "ip:port"
+	fail map[string]error
 }
 
-func (c *capture) write(u uint16, pkt []byte) error {
+func (c *capture) write(to *net.UDPAddr, pkt []byte) error {
 	p, err := Parse(pkt)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.pkts, c.to = append(c.pkts, p), append(c.to, u)
+	if err := c.fail[to.IP.String()]; err != nil {
+		return err
+	}
+	c.pkts, c.to = append(c.pkts, p), append(c.to, to.String())
 	return nil
 }
+
+// group is where multicast sends a universe.
+func group(u uint16) string { return (&net.UDPAddr{IP: GroupAddr(u), Port: Port}).String() }
 
 func (c *capture) data() []*Data {
 	c.mu.Lock()
@@ -89,8 +97,8 @@ func TestSenderSendsThenSaysItStopped(t *testing.T) {
 	to := c.to[0]
 	n := len(c.pkts)
 	c.mu.Unlock()
-	if !ok || to != DiscoveryUniverse || len(disc.Universes) != 1 || disc.Universes[0] != 7 {
-		t.Errorf("the first packet should announce universe 7: %+v to %d", c.pkts[0], to)
+	if !ok || to != group(DiscoveryUniverse) || len(disc.Universes) != 1 || disc.Universes[0] != 7 {
+		t.Errorf("the first packet should announce universe 7: %+v to %s", c.pkts[0], to)
 	}
 	time.Sleep(60 * time.Millisecond)
 	c.mu.Lock()

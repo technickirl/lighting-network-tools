@@ -168,11 +168,23 @@ puts the levels on its DMX outputs, so treat Start like bringing up a fader on a
   picking either type in the editor fills 128 in, so a moving light starts centred and Clear all
   levels returns it there. Profiles saved earlier are not changed.
 - It sends up to 32 universes at 40 Hz each, multicast with a TTL of 1, and announces them
-  (universe discovery). The patch and the operator's profiles are kept in the user config folder
+  (universe discovery).
+- **Send to** picks how. **multicast** (the default, and the normal sACN way) sends each universe once,
+  to its group, from the connection chosen in **From**. **Luminex nodes (unicast)** sends every universe
+  straight to each LumiNode and LumiCore in the device list that answers, with no multicast at all: data,
+  stream-terminated and discovery packets alike, to UDP 5568 on each node, which ignores the universes it
+  does not use. It is for where multicast cannot be sent: iOS refuses it to an app without Apple's
+  multicast entitlement, so on an iPad build it is the default. The nodes are the ones in the list when
+  the output starts (at most 64); the bar lists them, and names any found since, which a Stop and Start
+  takes in. The server checks each address (IPv4, not multicast or broadcast). The choice is saved with
+  the other output settings (`sacn.json`). **Not yet tried on a real node**: whether a LumiNode outputs
+  sACN sent to its own address still needs a rig test. Every packet goes to every node, so 32 universes
+  to 20 nodes is 25,600 packets a second. The patch and the operator's profiles are kept in the user config folder
   (`sacn-patch.json`, `sacn-profiles.json`) and so are shared with an iPad; levels are not kept.
   Under `DRY_RUN=1` the output runs but nothing is sent. Quitting the tool while sending just stops
   the packets, and receivers time out after 2.5 s.
-- `POST /api/sacn/out/start`, `/stop`, `/levels`, `/clear`, `/release`, `/fixtures/add`,
+- `POST /api/sacn/out/start` (`interface`, `priority`, `name`, and `sendTo` `multicast` or `unicast` with
+  `destinations`, the nodes' IPv4 addresses), `/stop`, `/levels`, `/clear`, `/release`, `/fixtures/add`,
   `/fixtures/remove`, `/fixtures/highlight`, `/profiles/save`, `/profiles/delete`; `GET /api/sacn/out` is the whole state.
 
 Sent to real nodes on 25 Nov 2026 (two LumiNode 4s, v2.9.1, ports on sACN U1-4): universe 1 at
