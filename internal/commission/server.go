@@ -53,6 +53,7 @@ type State struct {
 	readingTopology bool
 	settings        *SettingsRun      // the latest name / LED / identify run (settings.go)
 	routes          map[string]string // device id -> IPv6 route, for devices sharing an address (shared.go)
+	clashes         map[string]string // device id -> its address, where something not in the list answers (shared.go)
 	artnet          ArtnetScan        // other makers' Art-Net nodes (artnet.go)
 }
 
@@ -206,13 +207,13 @@ func doScan() {
 			devs = append(devs, p)
 		}
 	}
-	routes := map[string]string{}
+	routes, clashes := map[string]string{}, map[string]string{}
 	if checkShared() {
-		routes = findRoutes(devs)
+		routes, clashes = findRoutes(devs)
 	}
-	markShared(devs, routes)
+	markShared(devs, routes, clashes)
 	state.mu.Lock()
-	state.routes = routes
+	state.routes, state.clashes = routes, clashes
 	state.devices, state.lastScanAt, state.scanning = devs, nowMs(), false
 	if anyReachable {
 		state.goodIfaces = localIfaces() // a known-good picture of this computer's network
@@ -294,7 +295,7 @@ func mergeSeen(found []luminex.Device) {
 	if anyReachable {
 		state.goodIfaces = localIfaces()
 	}
-	markShared(state.devices, state.routes) // enrich above dropped it, and a move may have ended the sharing
+	markShared(state.devices, state.routes, state.clashes) // enrich above dropped it, and a move may have ended the sharing
 	state.mu.Unlock()
 	if changed {
 		notify()
@@ -417,6 +418,9 @@ func lookup(ids []string) ([]luminex.Device, string) {
 		for _, d := range state.devices {
 			if d.ID == id {
 				if d.SharedIP && d.LinkRoute == "" {
+					if d.OtherOnIP {
+						return nil, fmt.Sprintf("%s: another device answers at %s, and %s does not answer over IPv6. Move the other device or connect this one on its own, then Scan.", d.Serial, d.IP, d.Serial)
+					}
 					return nil, fmt.Sprintf("%s shares %s and does not answer over IPv6. Connect it on its own, then Scan.", d.Serial, d.IP)
 				}
 				out = append(out, d)
@@ -782,7 +786,7 @@ func busyWhy(job *Job) string {
 // old address or the one it is moving to, and why.
 func Locked(ip string) (bool, string) {
 	state.mu.Lock()
-	shared := sharedCounts(state.devices)[ip] > 1 && checkShared()
+	shared := checkShared() && (sharedCounts(state.devices)[ip] > 1 || otherAt(state.devices, ip))
 	state.mu.Unlock()
 	if shared {
 		return true, sharedMsg

@@ -60,6 +60,11 @@ Some entries name this tool's predecessors: the separate Reset tool, IP Setup an
   needs no admin rights, and each device goes straight to its planned address. **Fix duplicates** does only that; **Apply
   settings** does it as well as anything else ticked. A device that does not answer over IPv6, such as a GigaCore Gen1,
   is refused until it is connected on its own. A node's active profile name may clear when its address changes.
+- The scan lists only Luminex devices, so it also asks each node and Gen2 switch at its IPv4 address who it is. When
+  something else answers there (a laptop, console or router on the same address: another serial, a 404 or a web page),
+  or nothing answers but the device does over IPv6, the row says **Address clash** and the device is handled as above,
+  over IPv6. A job whose probe gets a 404 or a page instead of the device's info sends nothing. A device that answers
+  with a password request stays on IPv4, as that proves nothing either way.
 - A device on the same address as this computer cannot be reached. A red note names it, including when only a neighbour
   reports it and it is missing from the list: change this computer's address, then Scan.
 - An address change only counts as done once the device reports the new mask too, so a mask-only change is confirmed
