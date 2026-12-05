@@ -49,7 +49,8 @@ type Device struct {
 	ReachWarning string `json:"reachWarning"`
 	APIKind      string `json:"apiKind"`   // luminode | gen2 | gen1 | "" (cannot reset)
 	Manual       bool   `json:"manual"`    // added by address, not found by a scan
-	SharedIP     bool   `json:"sharedIp"`  // another device in the scan is on the same address
+	SharedIP     bool   `json:"sharedIp"`  // another device in the scan is on the same address, or OtherOnIP
+	OtherOnIP    bool   `json:"otherOnIp"` // something not in the list (another make) answers at its address
 	LinkRoute    string `json:"linkRoute"` // URL host of its IPv6 link-local address, used while the address is shared
 }
 

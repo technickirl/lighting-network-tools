@@ -458,7 +458,7 @@ function renderConfigureList() {
     const it = jobItem(d.id);
     let note = '';
     if (inRunningJob(d.id)) note = `${esc(it.label)} — address or reset job running`;
-    else if (d.sharedIp) note = `Shares ${esc(d.ip)}. Fix on Address &amp; reset.`;
+    else if (d.sharedIp) note = d.otherOnIp ? `Another device answers at ${esc(d.ip)}. Fix on Address &amp; reset.` : `Shares ${esc(d.ip)}. Fix on Address &amp; reset.`;
     else if (!d.reachable) note = `Unreachable. ${esc(d.reachFix)}`;
     else if (d.reachWarning) note = esc(d.reachWarning);
     const gen = d.family === 'gigacore' ? d.typeLabel.replace('GigaCore ', '') : d.model;
@@ -542,8 +542,10 @@ function renderBanner() {
   }
   else if (state.devices.some(d => d.sharedIp)) {
     const shared = state.devices.filter(d => d.sharedIp), stuck = shared.filter(d => !d.linkRoute);
+    const among = shared.filter(d => !d.otherOnIp), other = shared.filter(d => d.otherOnIp);
     b.className = 'banner err';
-    b.innerHTML = `<strong>${shared.length} devices share ${[...new Set(shared.map(d => esc(d.ip)))].join(', ')}.</strong> ` +
+    b.innerHTML = (among.length ? `<strong>${among.length} devices share ${[...new Set(among.map(d => esc(d.ip)))].join(', ')}.</strong> ` : '') +
+      (other.length ? `<strong>Another device (not one listed here) answers at ${other.map(d => esc(d.ip)).join(', ')}.</strong> ` : '') +
       (shared.length > stuck.length ? `Apply settings or Fix duplicates moves them over IPv6. A node's active profile name may clear. ` : '') +
       (stuck.length ? `${stuck.map(d => esc(d.name || d.serial)).join(', ')}: no IPv6 answer. Connect on its own, then Scan.` : '');
   }
@@ -602,7 +604,7 @@ function deviceRow(d, locked, seq) {
   };
   let status = '';
   if (it) status = statusHtml(it);
-  else if (d.sharedIp) status = `<span class="status ${d.linkRoute ? '' : 'failed'}">Shares its address</span><div class="detail">${d.linkRoute ? 'Via IPv6.' : 'No IPv6 answer. Connect on its own, then Scan.'}</div>`;
+  else if (d.sharedIp) status = `<span class="status ${d.linkRoute ? '' : 'failed'}">${d.otherOnIp ? 'Address clash' : 'Shares its address'}</span><div class="detail">${d.linkRoute ? 'Via IPv6.' : 'No IPv6 answer. Connect on its own, then Scan.'}</div>`;
   else if (!d.reachable && factoryDefault(d)) status = `<span class="status">On 2.x.x.x/8</span><div class="detail">Add a 2.x address to this computer.</div>`;
   else if (!d.reachable && (state.linkLost || []).length) status = `<span class="status failed">Link down</span><div class="detail">See note above.</div>`;
   else if (!d.reachable) status = `<span class="status failed">Unreachable</span><div class="detail">${(state.ownClashes || []).some(c => c.ip === d.ip) ? "On this computer's address" : "Not on this subnet"} — see note above.</div>`;

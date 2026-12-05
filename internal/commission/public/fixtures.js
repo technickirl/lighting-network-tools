@@ -30,7 +30,7 @@ function fxBase(n) { return (n.art ? '/api/artnode/' : '/api/node/') + n.ip; }
 function fixtureWhyNot(d) {
   if (d.art) return d.sharedIp ? `Another node answers at ${d.ip} too, so this computer cannot tell them apart` : '';
   if (inRunningJob(d.id)) return 'An address or reset job has this node';
-  if (d.sharedIp) return `Shares ${d.ip} with another device`;
+  if (d.sharedIp) return d.otherOnIp ? `Another device answers at ${d.ip}` : `Shares ${d.ip} with another device`;
   if (!d.reachable) return 'This computer cannot reach it';
   return '';
 }

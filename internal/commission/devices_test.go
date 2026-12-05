@@ -295,11 +295,25 @@ func TestFindAuthRefusesAnotherDevice(t *testing.T) {
 		}
 	})
 	t.Run("a reply with no serial is let through", func(t *testing.T) {
-		f := newWire(t, answer(200))
+		f := newWire(t, json(`{"short_name":"A"}`))
 		if _, _, err := findAuth(luminex.Device{Serial: "LUM111", IP: f.addr(), APIKind: "luminode"}, nil); err != nil {
 			t.Error(err)
 		}
 	})
+	// Something of another make on the address: a laptop's or router's web server.
+	for name, h := range map[string]func(http.ResponseWriter, *http.Request){
+		"a 404 is not a node":        answer(404),
+		"a web page is not a node":   json("<html><body>Router login</body></html>"),
+		"an empty 200 is not a node": answer(200),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newWire(t, h)
+			_, _, err := findAuth(luminex.Device{ID: "LUM111", Serial: "LUM111", IP: f.addr(), APIKind: "luminode"}, nil)
+			if !errors.Is(err, errWrongDevice) {
+				t.Fatalf("err = %v, wanted errWrongDevice", err)
+			}
+		})
+	}
 	t.Run("gen1 is read from switchlegend", func(t *testing.T) {
 		legend := "DESK,descr,1,LUM999,rev,ass,d0-69-9e-00-00-09"
 		f := newWire(t, func(w http.ResponseWriter, r *http.Request) {

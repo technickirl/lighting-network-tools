@@ -212,7 +212,8 @@ var errWrongDevice = errors.New("another device answered")
 // checkIdentity compares who answered at d's address with d. The list can be out of date, and two devices on one
 // address are only known to share it when a scan heard both, so a write to an address could reach a device the
 // operator did not pick. It refuses only on proof: the answer names a serial that is not d's, and does not name
-// d's MAC. An answer that names neither is let through, as no firmware is known to leave them out on purpose.
+// d's MAC, or a node or Gen2 switch's probe path is missing (404) or answers something that is not JSON. An answer that
+// names neither is let through, as no firmware is known to leave them out on purpose.
 //
 // LumiNode /api/deviceinfo and Gen2 /api/device carry the serial in the probe's own reply. Gen1's probe does not, so
 // its /config/switchlegend is read as well ("name,descr,id,serial,board_rev,board_ass,MAC", seen on v3.1.5).
@@ -238,7 +239,13 @@ func checkIdentity(d luminex.Device, probe *luminex.Response, auth *Auth) error 
 			Serial string `json:"serial"`
 			MAC    string `json:"mac_address"`
 		}
-		if probe.Status != 200 || json.Unmarshal([]byte(probe.Text), &got) != nil {
+		if probe.Status == 404 || (probe.Status == 200 && json.Unmarshal([]byte(probe.Text), &got) != nil) {
+			// A node's /api/deviceinfo and a Gen2 switch's /api/device always exist and answer JSON, so this is
+			// something else on the address: a laptop, router or console the scan cannot list.
+			luminex.Warnf("[%s] %s answered its probe with HTTP %d and no device info: refusing to write there", d.ID, d.APIHost(), probe.Status)
+			return fmt.Errorf("%w at %s (HTTP %d, not %s). Nothing was sent. Scan again", errWrongDevice, d.APIHost(), probe.Status, d.Serial)
+		}
+		if probe.Status != 200 {
 			return nil
 		}
 		serial, mac = got.Serial, got.MAC
