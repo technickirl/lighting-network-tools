@@ -493,6 +493,23 @@ span.grp-cell { cursor: default; }
 .ru-on { color: var(--ok); font-weight: 600; }
 .ru-head { padding-left: 0; font-size: 13px; }
 .ru-fx { border-top: 0; }
+.ru-head + .select-row { margin: 6px 0 4px; }
+.ru-batch { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; margin: 4px 0 8px; background: var(--raised); border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
+.ru-batch .active { border-color: var(--accent); color: var(--accent); }
+.ru-batch-extra { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--border); }
+.ru-batch-extra select, .ru-batch-extra input { font: 12px var(--mono); background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 3px; padding: 3px 6px; }
+.ru-num { width: 64px; }
+.ru-preview { flex: 0 0 100%; font: 11px var(--mono); color: var(--muted); }
+.ru-tick { width: 24px; }
+.ru-tick input { accent-color: var(--accent); }
+.fx-table tr.ru-picked td { background: rgba(249,115,22,.08); }
+.ru-id { font: 600 10px var(--mono); color: #000; background: var(--warn); border-radius: 2px; padding: 0 3px; }
+.ru-st { font-size: 11px; margin-top: 2px; white-space: normal; }
+.ru-st-ok { color: var(--ok); } .ru-st-err { color: var(--error); } .ru-st-busy { color: var(--muted); }
+.phone .fx-table td.ru-tick { order: -6; }
+.phone .fx-table tr.ru-picked td { background: none; }
+.phone .fx-table tr.ru-picked { background: rgba(249,115,22,.08); }
+.phone .ru-tick input { width: 22px; height: 22px; }
 .ru-wrap { overflow-x: auto; }
 .btn-warn { border-color: #78350f; color: var(--warn); }
 .btn-warn:hover:not(:disabled) { background: var(--warn); color: #000; }
