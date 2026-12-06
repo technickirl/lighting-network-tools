@@ -12,7 +12,7 @@ and `../docs/device-facts.md`.
 ## Views
 
 Four views across the top: **Devices**, **Node**, **Fixtures** and **sACN**. Devices has three
-parts (All devices, Address & reset, Groups) and sACN two (View, Control); each is described
+parts (All devices, Address & reset, Groups), Fixtures two (All nodes, By universe) and sACN two (View, Control); each is described
 below under the name it had as a view of its own, and the page remembers which part each was on.
 
 The page opens on Devices, **All devices** (called **Configure** below), for changing what a node does on a system that is
@@ -62,6 +62,21 @@ address and one this computer cannot reach. **Only fixtures with a problem** fil
 and **Export CSV** saves everything read, UIDs included. RDM is turned on per port on the node's
 Configure page, RDM tab (see `../docs/configure-page.md`, "RDM"). Used on a real rig of eight LumiNode 12s on
 12 Nov 2026.
+
+**Fixtures, By universe** (`rdm-universe.js`) works one universe at a time. **Read ports** asks every node in the device
+list (and every other maker's RDM node found by an ArtPoll) which universe each DMX output port sends, and changes nothing.
+A port's universe is what feeds it, as the node names it (`sACN U5`, `Art-Net 5`), since its RDM universe is only reliable
+once RDM is on; another maker's node gives only its Art-Net port-address, so its ports go under Art-Net. A chip per universe
+then shows its ports and how many have RDM on. **RDM on for N ports** turns RDM on for every LumiNode port on that universe
+that has it off (one `PUT /api/node/<ip>/rdm/<port>` each, a node's ports one after another, nodes in parallel), waits for
+each node's search to settle as the RDM tab does, and reads the fixtures. It fires at once, in amber, and its tooltip and the
+page say why: each port's frame counters reset and the search can make older fixtures flicker. The fixtures on the universe
+are one list by address, across every node and port, with channel overlaps, a run past 512 and a UID found on two ports in
+red. **Turn back off** switches off only the ports this page turned on (remembered per browser tab, so a reload keeps it);
+leaving the page leaves RDM as it is. The server's guards apply as on the RDM tab: no switch on a node a job has, nor on
+another maker's node (read only, if RDM is already on there). Tested against `cmd/fakenode` only (one node, two ports on
+one universe), not yet on a real rig; whether a LumiNode's Art-Net universe number matches another maker's port-address
+for the same universe is not yet checked.
 
 **sACN, View** shows what is arriving on each sACN universe: a chip per universe, wrapping onto more rows, with a dot for its state (green one source, grey nothing
 arriving, amber two sources at the same priority, red could not listen), and for the one picked its source
