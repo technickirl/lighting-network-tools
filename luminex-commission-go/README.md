@@ -74,9 +74,19 @@ page say why: each port's frame counters reset and the search can make older fix
 are one list by address, across every node and port, with channel overlaps, a run past 512 and a UID found on two ports in
 red. **Turn back off** switches off only the ports this page turned on (remembered per browser tab, so a reload keeps it);
 leaving the page leaves RDM as it is. The server's guards apply as on the RDM tab: no switch on a node a job has, nor on
-another maker's node (read only, if RDM is already on there). Tested against `cmd/fakenode` only (one node, two ports on
-one universe), not yet on a real rig; whether a LumiNode's Art-Net universe number matches another maker's port-address
-for the same universe is not yet checked.
+another maker's node (read only, if RDM is already on there). **Rediscover all** has every port on the universe with RDM
+on search its line again (for fixtures still powering up when RDM went on), waits for each list to change and settle (or
+25 s), and reads.
+
+Fixtures on the universe can be selected across nodes: a tick on each row, and a **Select** row (All, one button per model,
+None). The bar above the list does what the RDM tab's does, to every selected fixture whichever node it is on: **ID ON** /
+**ID OFF**, **PERSONALITY…** and **SETTING…** (one model only), **READDRESS…** (in patch order across the universe, from a
+start address, each the new mode's footprint after the last or every N channels; the preview warns about unselected
+fixtures anywhere on the universe that the new patch would overlap) and **FACTORY RESET…** (with KEEP ADDRESS, on by
+default). Each is the same request per fixture as the RDM tab sends; a node's fixtures go one after another and nodes run
+side by side. **STOP** stops after the fixture each node is changing. Each row shows how its fixture went. Tested against
+`cmd/fakenode` only (one node, two universes), not yet on a real rig or across two nodes; whether a LumiNode's Art-Net
+universe number matches another maker's port-address for the same universe is not yet checked.
 
 **sACN, View** shows what is arriving on each sACN universe: a chip per universe, wrapping onto more rows, with a dot for its state (green one source, grey nothing
 arriving, amber two sources at the same priority, red could not listen), and for the one picked its source
