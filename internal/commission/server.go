@@ -700,6 +700,7 @@ func Mount(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("GET /api/device/{id}", handleDevice)
 	mux.HandleFunc("POST /api/device/add", handleAddDevice)
 	mux.HandleFunc("POST /api/device/{id}/ticked", handleTicked)
+	mux.HandleFunc("POST /api/ticked", handleTickedMany)
 	mux.HandleFunc("POST /api/job/cancel", func(w http.ResponseWriter, r *http.Request) {
 		state.mu.Lock()
 		job := state.job
@@ -742,16 +743,39 @@ func handleTicked(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": err.Error()})
 		return
 	}
-	id := r.PathValue("id")
+	setTicked([]string{r.PathValue("id")}, body.Ticked)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// handleTickedMany ticks or unticks several devices at once: the page's Select row
+// (all, none, a type) sends one request for its whole set.
+func handleTickedMany(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs    []string `json:"ids"`
+		Ticked bool     `json:"ticked"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	setTicked(body.IDs, body.Ticked)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func setTicked(ids []string, ticked bool) {
 	state.mu.Lock()
-	if body.Ticked {
-		delete(state.unticked, id)
-	} else {
-		state.unticked[id] = true
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if ticked {
+			delete(state.unticked, id)
+		} else {
+			state.unticked[id] = true
+		}
 	}
 	state.mu.Unlock()
 	notify()
-	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // busyItem finds an item a running job is working on that matches.
