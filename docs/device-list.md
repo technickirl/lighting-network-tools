@@ -25,6 +25,9 @@ Some entries name this tool's predecessors: the separate Reset tool, IP Setup an
   device list changes how much room each device takes (Compact is one line each, plus a line for any status or warning).
 - **Unticked devices take no new number**, so unticking one closes up the numbering. One already on an address in
   its type's range holds that number, so nothing is planned on top of it.
+- **The Select row** above the list ticks a set at once: **All**, **Switches** / **Nodes** (when more than one type of
+  either is found), one button per device type, and **None**. A lit button means every device it names is ticked;
+  clicking it then unticks them, otherwise it ticks them all. It is disabled while a job runs.
 - **Paired** types form combos: a switch and the node cabled to it share a last
   octet (switch `192.168.2.1` + node `192.168.3.1`, then `2.2` + `3.2`, and so
   on), numbered along the chain of switches from one end. Use the ↑/↓ buttons on

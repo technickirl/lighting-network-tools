@@ -329,6 +329,25 @@ func TestUntickLastsAcrossScansUntilRetick(t *testing.T) {
 	}
 }
 
+func TestTickManyAtOnce(t *testing.T) {
+	srv, _ := startFlow(t)
+	if code, _ := postJSON(t, srv.URL+"/api/ticked", `{"ids":["A","B","C"],"ticked":false}`); code != 200 {
+		t.Fatalf("untick many: %d", code)
+	}
+	if s := apiState(t, srv); strings.Join(s.Unticked, ",") != "A,B,C" {
+		t.Fatalf("unticked = %v", s.Unticked)
+	}
+	if code, _ := postJSON(t, srv.URL+"/api/ticked", `{"ids":["A","C"],"ticked":true}`); code != 200 {
+		t.Fatalf("tick many: %d", code)
+	}
+	if s := apiState(t, srv); strings.Join(s.Unticked, ",") != "B" {
+		t.Errorf("unticked after ticking A and C = %v", s.Unticked)
+	}
+	if code, _ := postJSON(t, srv.URL+"/api/ticked", `{"ids":`); code != 400 {
+		t.Errorf("bad body: %d, want 400", code)
+	}
+}
+
 // The page checks these too, but the Configure page's Network dialog and a second device post without it.
 func TestApplyRefusesAddressClashes(t *testing.T) {
 	srv, _ := startFlow(t)

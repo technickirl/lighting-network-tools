@@ -22,7 +22,7 @@ window.addEventListener('unhandledrejection', e => reportPageError((e.reason && 
 const $ = id => { const el = document.getElementById(id); if (!el) throw new Error(`Missing element #${id}`); return el; };
 const els = {
   version: $('version'), wordmark: $('wordmark'), toolTitle: $('toolTitle'), dryBadge: $('dryBadge'), connPill: $('connPill'), banner: $('banner'),
-  schemeRows: $('schemeRows'), scanStatus: $('scanStatus'), deviceArea: $('deviceArea'),
+  schemeRows: $('schemeRows'), scanStatus: $('scanStatus'), deviceArea: $('deviceArea'), selectRow: $('selectRow'),
   ignoreClash: $('ignoreClash'), optIp: $('optIp'), renumberAll: $('renumberAll'), btnFixDup: $('btnFixDup'), numberingMethod: $('numberingMethod'), allOctetInput: $('allOctetInput'), methodNote: $('methodNote'), btnSaveNumbering: $('btnSaveNumbering'), btnLoadNumbering: $('btnLoadNumbering'), numberingFile: $('numberingFile'), btnScan: $('btnScan'), btnApply: $('btnApply'), btnReset: $('btnReset'), keepProfiles: $('keepProfiles'), keepIp: $('keepIp'),
   summary: $('summary'), logLine: $('logLine'), netInfo: $('netInfo'), historyList: $('historyList'), btnClearHistory: $('btnClearHistory'),
   confirmModal: $('confirmModal'), confirmCount: $('confirmCount'), confirmProfiles: $('confirmProfiles'), confirmIp: $('confirmIp'), confirmList: $('confirmList'),
@@ -485,7 +485,54 @@ async function setTicked(id, ticked) {
   tickPending.delete(id);
   render();
 }
-function selectedDevices() { return rows().filter(d => usable(d) && !d._ghost && !excluded.has(d.id)); }
+function tickable() { return rows().filter(d => usable(d) && !d._ghost); }
+function selectedDevices() { return tickable().filter(d => !excluded.has(d.id)); }
+// Ticks or unticks a set of devices in one request (the Select row).
+async function setTickedMany(ids, ticked) {
+  if (!ids.length) return;
+  for (const id of ids) tickPending.set(id, ticked);
+  render();
+  try { await post('/api/ticked', { ids, ticked }); }
+  catch (e) { log('Could not save those ticks: ' + e.message); }
+  for (const id of ids) if (tickPending.get(id) === ticked) tickPending.delete(id);
+  render();
+}
+
+// The Select row above the list: All, Switches / Nodes (when there is more than one
+// type of either), one button per device type found, then None. A button ticks every
+// device it names, or unticks them when they are all ticked already, like the RDM tab's.
+function selectSets() {
+  const list = tickable(), sets = [];
+  if (!list.length) return sets;
+  const on = ids => ids.length > 0 && ids.every(id => !excluded.has(id));
+  const add = (key, label, title, devs) => { const ids = devs.map(d => d.id); sets.push({ key, label, title, ids, on: on(ids) }); };
+  add('all', 'All', 'every device that can be addressed', list);
+  for (const [role, label] of [['switch', 'Switches'], ['node', 'Nodes']]) {
+    const devs = list.filter(d => typeOf(d).role === role);
+    if (new Set(devs.map(d => typeOf(d).key)).size > 1) add('role:' + role, label, `every ${role === 'switch' ? 'GigaCore' : 'LumiNode and LumiCore'}`, devs);
+  }
+  for (const t of TYPES) {
+    const devs = list.filter(d => typeOf(d) === t);
+    if (devs.length) add('type:' + t.key, t.label, `every ${t.label}`, devs);
+  }
+  return sets;
+}
+function renderSelectRow(locked) {
+  const sets = selectSets();
+  if (!sets.length) { els.selectRow.innerHTML = ''; return; }
+  const busy = locked ? 'disabled title="Busy: wait until this finishes"' : '';
+  const ticked = selectedDevices().length;
+  els.selectRow.innerHTML = `<span class="muted">Select</span>` + sets.map(s =>
+    `<button type="button" class="sel-chip${s.on ? ' on' : ''}" data-sel="${esc(s.key)}" ${busy || `title="${s.on ? 'Untick' : 'Tick'} ${esc(s.title)}"`}>${s.on ? '☑' : '☐'} ${esc(s.label)} <small>${s.ids.length}</small></button>`).join('') +
+    `<button type="button" class="sel-chip" data-sel="none" ${busy || (ticked ? 'title="Untick every device"' : 'disabled title="Nothing is ticked"')}>None</button>`;
+}
+els.selectRow.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-sel]');
+  if (!b || b.disabled) return;
+  if (b.dataset.sel === 'none') { setTickedMany(selectedDevices().map(d => d.id), false); return; }
+  const s = selectSets().find(x => x.key === b.dataset.sel);
+  if (s) setTickedMany(s.ids, !s.on);
+});
 
 function render() {
   if (!state) return;
@@ -640,10 +687,12 @@ function renderDevices() {
   if (drag) return;   // a redraw would cancel the drag in progress; dragend redraws
   const list = rows();
   if (!list.length) {
+    els.selectRow.innerHTML = '';
     els.deviceArea.innerHTML = `<div class="empty-state">${state.scanning ? 'Scanning the network…' : 'Connect one switch (+ any attached nodes)<br>then click <strong>Scan</strong>'}</div>`;
     return;
   }
   const locked = jobActive() || !!comboRun || !!applyRun;
+  renderSelectRow(locked);
   const groups = groupedRows(list);
   els.deviceArea.innerHTML = groups.map(g => {
     const head = g.title ? `<div class="combo-head">${g.idx > -1 && !locked ? `<span class="drag-handle" draggable="true" data-drag="combo" data-serial="${esc(g.sw)}" title="Drag to change the order">⠿</span>` : ''}<span class="combo-num">${esc(g.title)}</span>${g.sub ? `<span class="muted">${esc(g.sub)}</span>` : ''}` +

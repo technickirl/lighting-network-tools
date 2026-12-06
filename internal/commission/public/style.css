@@ -183,6 +183,14 @@ pre.txt { font-size: 10px; white-space: pre-wrap; word-break: break-all; color: 
 .mask-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .all-octet input { width: 64px; font: 13px var(--mono); background: var(--raised); color: var(--text); border: 1px solid var(--border2); border-radius: 3px; padding: 3px 6px; }
 .device-group { margin-bottom: 12px; }
+/* The Select row above the device list (app.js renderSelectRow), like the RDM tab's. */
+.select-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; }
+.select-row:empty { display: none; }
+.sel-chip { font: 11px var(--mono); padding: 3px 10px; background: var(--raised); color: var(--text); border: 1px solid var(--border2); border-radius: 3px; cursor: pointer; }
+.sel-chip small { color: var(--muted); margin-left: 2px; }
+.sel-chip.on { border-color: var(--accent); color: var(--accent); background: rgba(249,115,22,.12); }
+.sel-chip:disabled { opacity: .4; cursor: not-allowed; }
+.phone .sel-chip { min-height: 36px; padding: 0 12px; font-size: 12px; }
 .combo-head { display: flex; align-items: center; gap: 10px; padding: 4px 4px 6px; }
 .combo-num { font-family: var(--mono); font-weight: 600; color: var(--accent); }
 .combo-head button { background: var(--raised); color: var(--text); border: 1px solid var(--border2); border-radius: 3px; width: 26px; height: 22px; cursor: pointer; }
