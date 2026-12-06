@@ -32,6 +32,8 @@
         <button class="sub-tab" data-view="configure" data-in="devices">All devices</button>
         <button class="sub-tab" data-view="address" data-in="devices">Address &amp; reset</button>
         <button class="sub-tab" data-view="groups" data-in="devices">Groups</button>
+        <button class="sub-tab" data-view="fixtures" data-in="fixtures">All nodes</button>
+        <button class="sub-tab" data-view="rdmuni" data-in="fixtures">By universe</button>
         <button class="sub-tab" data-view="sacn" data-in="sacn">View</button>
         <button class="sub-tab" data-view="sacnout" data-in="sacn">Control</button>
       </div>
@@ -89,6 +91,18 @@
         <div id="fixturesPatchAll" class="fx-patch-all"><span class="muted">Patch all on sACN control:</span> <button class="btn btn-small" disabled title="Read the fixtures first">Patch all</button></div>
         <div id="fixturesNote" class="log-line"></div>
         <div id="fixturesList"></div>
+      </div>
+    </section>
+
+    <!-- RDM by universe (rdm-universe.js): every node port outputting one universe, RDM on for all of them, one fixture list. -->
+    <section id="rdmUniView" class="step-card hidden">
+      <div class="step-head">RDM by universe <span id="rdmUniStatus" class="muted"></span></div>
+      <div class="step-body">
+        <div class="muted groups-help">Pick a universe to see every node port that outputs it. <b>RDM on</b> turns RDM on for all of those ports at once and reads their fixtures into one list, with address overlaps checked across the whole universe. Turning RDM on resets each port's frame counters, and the node's search can make older fixtures flicker. <b>Turn back off</b> switches off only the ports this page turned on. Other makers' nodes are read, not switched.</div>
+        <div class="btn-row"><button class="btn" id="btnRdmUniRead">⟳ Read ports</button></div>
+        <div id="rdmUniChips" class="uni-chips ru-chips"></div>
+        <div id="rdmUniNote" class="log-line"></div>
+        <div id="rdmUniBody"></div>
       </div>
     </section>
 
@@ -361,6 +375,7 @@
 <script src="/settings.js"></script>
 <script src="/groups.js"></script>
 <script src="/fixtures.js"></script>
+<script src="/rdm-universe.js"></script>
 <script src="/sacn.js"></script>
 <script src="/sacn-out.js"></script>
 <script src="/lan.js"></script>

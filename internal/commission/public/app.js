@@ -35,7 +35,7 @@ const els = {
 };
 
 const viewEls = {
-  tabs: $('viewTabs'), subTabs: $('subTabs'), configure: $('configureView'), node: $('nodeView'), address: $('addressView'), groups: $('groupsView'), fixtures: $('fixturesView'), sacn: $('sacnView'), sacnout: $('sacnOutView'),
+  tabs: $('viewTabs'), subTabs: $('subTabs'), configure: $('configureView'), node: $('nodeView'), address: $('addressView'), groups: $('groupsView'), fixtures: $('fixturesView'), rdmuni: $('rdmUniView'), sacn: $('sacnView'), sacnout: $('sacnOutView'),
   list: $('configureList'), status: $('configScanStatus'), scan: $('btnScanConfigure'), log: $('configLog'),
 };
 
@@ -401,7 +401,7 @@ function onConfigureClick(ev) {
 // (Devices, All devices).
 // Four views. Devices and sACN have parts, each one of the older views; the page
 // remembers the part each was on.
-const VIEW_GROUPS = { devices: ['configure', 'address', 'groups'], node: ['node'], fixtures: ['fixtures'], sacn: ['sacn', 'sacnout'] };
+const VIEW_GROUPS = { devices: ['configure', 'address', 'groups'], node: ['node'], fixtures: ['fixtures', 'rdmuni'], sacn: ['sacn', 'sacnout'] };
 const groupOf = v => Object.keys(VIEW_GROUPS).find(g => VIEW_GROUPS[g].includes(v)) || 'devices';
 let view = 'configure';
 let groupPart = {}; // group → the part it was last on
@@ -427,6 +427,8 @@ function renderView() {
   viewEls.groups.classList.toggle('hidden', v !== 'groups');
   viewEls.fixtures.classList.toggle('hidden', v !== 'fixtures');
   if (v === 'fixtures' && typeof renderFixtures === 'function') renderFixtures();
+  viewEls.rdmuni.classList.toggle('hidden', v !== 'rdmuni');
+  if (v === 'rdmuni' && typeof renderRdmUni === 'function') renderRdmUni();
   viewEls.sacn.classList.toggle('hidden', v !== 'sacn');
   if (typeof sacnShown === 'function') sacnShown(v === 'sacn');
   viewEls.sacnout.classList.toggle('hidden', v !== 'sacnout');

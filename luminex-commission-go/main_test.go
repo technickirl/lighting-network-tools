@@ -33,6 +33,7 @@ func TestBothPagesAndAPIsOnOneServer(t *testing.T) {
 		{"/", 200, `data-view="address"`},
 		{"/app.js", 200, "configureUrl"},
 		{"/fixtures.js", 200, "readAllFixtures"},
+		{"/rdm-universe.js", 200, "function renderRdmUni"},
 		{"/sacn.js", 200, "function sacnShown"},
 		{"/sacn-out.js", 200, "function sacnOutShown"},
 		{"/", 200, `id="sacnOutView"`},

@@ -486,6 +486,16 @@ span.grp-cell { cursor: default; }
 .so-profile-buttons { margin-top: 0; }
 .fx-patch-all { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin: 8px 0 2px; }
 .fx-patch { padding: 2px 8px; font-size: 11px; }
+/* RDM by universe (rdm-universe.js) */
+.ru-chips { margin: 8px 0 4px; }
+.ru-ports { width: 100%; margin: 8px 0; }
+.ru-ports td { font-size: 12px; }
+.ru-on { color: var(--ok); font-weight: 600; }
+.ru-head { padding-left: 0; font-size: 13px; }
+.ru-fx { border-top: 0; }
+.ru-wrap { overflow-x: auto; }
+.btn-warn { border-color: #78350f; color: var(--warn); }
+.btn-warn:hover:not(:disabled) { background: var(--warn); color: #000; }
 .so-hl.active { background: #fde68a; border-color: #fde68a; color: #000; }
 .so-fx-foot { flex-wrap: wrap; } .so-fx-foot .btn { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
 .so-pick { margin: 12px 0 0; }
