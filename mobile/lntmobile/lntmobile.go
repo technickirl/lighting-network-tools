@@ -92,14 +92,28 @@ func Start(port int, dryRun bool) (string, error) {
 	}
 	mux := app.NewMux(version, commission.Options{})
 	commission.Start()
-	go func() {
-		if err := http.Serve(ln, luminex.LocalOnly(mux)); err != nil {
-			luminex.Errorf("server: %v", err)
-		}
-	}()
+	addr := ln.Addr().String()
+	go serve(ln, addr, luminex.LocalOnly(mux))
 	started = fmt.Sprintf("http://localhost:%d/", ln.Addr().(*net.TCPAddr).Port)
 	luminex.Logf("%s %s (tablet app) at %s, dry run %v", app.Title, version, started, dryRun)
 	return started, nil
+}
+
+// serve answers the page for as long as the app runs. iOS can take a suspended
+// app's sockets away; Serve then returns, and without a new listener on the same
+// address the page would stay offline until the app was restarted.
+func serve(ln net.Listener, addr string, h http.Handler) {
+	for {
+		err := http.Serve(ln, h)
+		luminex.Errorf("server: %v: listening on %s again", err, addr)
+		ln.Close()
+		for {
+			if ln, err = net.Listen("tcp", addr); err == nil {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}
 }
 
 // StopOutput sends sACN "stream terminated" for any universe being output. The

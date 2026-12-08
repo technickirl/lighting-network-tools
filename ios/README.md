@@ -55,7 +55,7 @@ them to TestFlight on every tag (see TestFlight below).
 | sACN view, RDM, Find Art-Net nodes | As on the desktop | Receiving multicast, unicast and directed broadcast were all allowed |
 | Leaving the app | Jobs pause. The page says so while a job runs; sACN output is ended cleanly; coming back scans again | iPadOS suspends an app soon after it leaves the screen |
 | Screen lock | Off while the app is in front | So auto-lock does not pause a job |
-| Log | `Documents/commission.log`, with the run before as `commission-previous.log`. It shows in the Files app under On My iPad > LNT (or LNT LIVE) | iOS discards stdout |
+| Log | One file per launch in `Documents`, named for when the app started (`commission-2026-12-08-150113.log`); the newest 20 are kept. They show in the Files app under On My iPad > LNT (or LNT LIVE) | iOS discards stdout |
 | Access from other devices | Off | The iPad is the screen |
 
 Proved on a real iPad (Nick, 3 Dec 2026, Wi-Fi, prototype build):

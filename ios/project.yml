@@ -44,7 +44,7 @@ targetTemplates:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # The log file (Documents/commission.log) shows in the Files app, under On My iPad.
+        # The log files (Documents/commission-<date>.log) show in the Files app, under On My iPad.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # iOS asks the user before the app may talk to the local network, with this text.

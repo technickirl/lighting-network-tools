@@ -110,18 +110,35 @@ struct WebView: UIViewRepresentable {
 }
 
 // The Go side logs to stdout and stderr, which iOS throws away outside Xcode.
-// Both go to Documents/commission.log instead (the run before is kept as
-// commission-previous.log), which the Files app shows under On My iPad.
+// Both go to a file in Documents instead, one per launch, named for when the
+// app started (commission-2026-12-08-150113.log); the Files app shows them under
+// On My iPad. The newest Log.keep are kept, so restarting the app after a fault
+// does not lose the log of the run that had it.
 enum Log {
+    static let keep = 20
+
     static func start() {
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["LOG_TO_CONSOLE"] != nil { return }
         #endif
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let log = docs.appendingPathComponent("commission.log")
-        let previous = docs.appendingPathComponent("commission-previous.log")
-        try? FileManager.default.removeItem(at: previous)
-        try? FileManager.default.moveItem(at: log, to: previous)
+        let files = FileManager.default
+        guard let docs = files.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyy-MM-dd-HHmmss"
+        // Logs from builds that kept only two: give them dated names too.
+        for old in ["commission-previous.log", "commission.log"] {
+            let url = docs.appendingPathComponent(old)
+            guard let made = (try? files.attributesOfItem(atPath: url.path))?[.creationDate] as? Date else { continue }
+            try? files.moveItem(at: url, to: docs.appendingPathComponent("commission-\(stamp.string(from: made)).log"))
+        }
+        let log = docs.appendingPathComponent("commission-\(stamp.string(from: Date())).log")
+        // The names sort by date, so all but the newest go.
+        let logs = ((try? files.contentsOfDirectory(atPath: docs.path)) ?? [])
+            .filter { $0.hasPrefix("commission-") && $0.hasSuffix(".log") }.sorted()
+        for name in logs.dropLast(keep - 1) {
+            try? files.removeItem(at: docs.appendingPathComponent(name))
+        }
         guard freopen(log.path, "a", stdout) != nil else { return }
         dup2(fileno(stdout), fileno(stderr))
         setvbuf(stdout, nil, _IOLBF, 0)

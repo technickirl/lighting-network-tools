@@ -91,7 +91,13 @@ function connect() {
     render();
   });
   es.onopen = () => setConn('AGENT OK', 'ok');
-  es.onerror = () => setConn('AGENT OFFLINE — is the terminal window still open?', 'err');
+  es.onerror = () => {
+    setConn('AGENT OFFLINE — is the terminal window still open?', 'err');
+    // The browser retries by itself only while it calls the link "connecting". After some
+    // failures it gives up for good (Safari, when the network changes under it: the iPad
+    // app then said OFFLINE until it was restarted), so start again ourselves.
+    if (es.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
+  };
 }
 function setConn(t, c) { els.connPill.textContent = t; els.connPill.className = 'pill ' + c; }
 async function post(url, body) {
