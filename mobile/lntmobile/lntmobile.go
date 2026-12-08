@@ -24,7 +24,7 @@ import (
 // version is the release this build belongs to, shown in the page's badge.
 // Release builds set it with -ldflags "-X .../mobile/lntmobile.version=<tag>",
 // as the desktop build sets main.version.
-var version = "2.3.0"
+var version = "2.3.1"
 
 // Version returns the release this build belongs to, for the app's own screens.
 func Version() string { return version }
