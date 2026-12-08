@@ -405,9 +405,9 @@ func rdmTarget(ip string, port int) (artnet.PortAddress, error) {
 // needed; any other answer that does not come leaves its field blank.
 func readFixture(ctl *artnet.Controller, ip string, pa artnet.PortAddress, u artnet.UID) rdmFixture {
 	f := rdmFixture{UID: u.String(), ManufacturerID: int(u.Manufacturer())}
+	var info artnet.DeviceInfo
 	d, err := ctl.Get(ip, pa, u, artnet.PIDDeviceInfo, nil)
 	if err == nil {
-		var info artnet.DeviceInfo
 		if info, err = artnet.ParseDeviceInfo(d); err == nil {
 			f.ModelID, f.Category = int(info.Model), artnet.CategoryName(info.Category)
 			f.Footprint, f.Personality, f.Personalities = int(info.Footprint), int(info.Personality), int(info.PersonalityCount)
@@ -434,8 +434,8 @@ func readFixture(ctl *artnet.Controller, ip string, pa artnet.PortAddress, u art
 	text(artnet.PIDDeviceLabel, &f.Label)
 	text(artnet.PIDSoftwareVersionLabel, &f.Software)
 	if f.Personality > 0 {
-		if d, err := ctl.Get(ip, pa, u, artnet.PIDDMXPersonalityDescription, []byte{byte(f.Personality)}); err == nil && len(d) >= 3 {
-			f.PersonalityName = artnet.Text(d[3:])
+		if p, ok := personality(ctl, ip, pa, u, info, f.Personality); ok {
+			f.PersonalityName = p.Name
 		}
 	}
 	if d, err := ctl.Get(ip, pa, u, artnet.PIDIdentifyDevice, nil); err == nil && len(d) == 1 {
@@ -552,8 +552,11 @@ func editFixture(n rdmNode, port int, uid string, e fixtureEdit) (rdmFixture, er
 		}
 		return f, nil
 	}
-	f := readFixture(ctl, ip, pa, u)
-	if f.Error != "" {
+	// A fixture can be off the line for a moment while it takes a new personality
+	// or address (Vortex 8s, 8 Dec 2026: the change was acknowledged and the read
+	// straight after got no reply), so the read-back keeps asking for a few seconds.
+	f, err := rereadAfter(fixtureRef{ctl, ip, pa, u}, editSettle)
+	if err != nil {
 		return f, fmt.Errorf("changed, but reading it back failed: %s", f.Error)
 	}
 	if !luminex.DryRun { // check the fixture took what was sent
@@ -588,7 +591,8 @@ type rdmPersonality struct {
 	Name      string `json:"name"`
 }
 
-// fixturePersonalities reads every personality's description (one GET each).
+// fixturePersonalities is every personality's description: one GET each the
+// first time a model is asked, none after that.
 func fixturePersonalities(n rdmNode, port int, uid string) ([]rdmPersonality, error) {
 	ip := n.ip
 	u, err := artnet.ParseUID(uid)
@@ -613,13 +617,36 @@ func fixturePersonalities(n rdmNode, port int, uid string) ([]rdmPersonality, er
 	}
 	out := []rdmPersonality{}
 	for n := 1; n <= int(info.PersonalityCount); n++ {
-		p := rdmPersonality{Number: n}
-		if d, err := ctl.Get(ip, pa, u, artnet.PIDDMXPersonalityDescription, []byte{byte(n)}); err == nil && len(d) >= 3 {
-			p.Footprint, p.Name = int(d[1])<<8|int(d[2]), artnet.Text(d[3:])
-		}
+		p, _ := personality(ctl, ip, pa, u, info, n)
+		p.Number = n
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// personalityCache holds every personality description a fixture has answered
+// with, by manufacturer, model, software version, personality count and number.
+// Fixtures of one model and software have the same list, and a Vortex has 75:
+// asking each fixture for all of them, one request each, every time its list
+// was opened, was a quarter of the RDM traffic in a morning's addressing (8 Dec
+// 2026), and every request goes down a DMX line carrying a show. Only answers
+// are kept, so one that did not come is asked for again next time.
+var personalityCache sync.Map
+
+// personality is one personality's footprint and name, from the cache or else
+// from the fixture (one GET).
+func personality(ctl *artnet.Controller, ip string, pa artnet.PortAddress, u artnet.UID, info artnet.DeviceInfo, n int) (rdmPersonality, bool) {
+	key := fmt.Sprintf("%04X/%04X/%d/%d/%d", u.Manufacturer(), info.Model, info.SoftwareVersion, info.PersonalityCount, n)
+	if p, ok := personalityCache.Load(key); ok {
+		return p.(rdmPersonality), true
+	}
+	d, err := ctl.Get(ip, pa, u, artnet.PIDDMXPersonalityDescription, []byte{byte(n)})
+	if err != nil || len(d) < 3 {
+		return rdmPersonality{Number: n}, false
+	}
+	p := rdmPersonality{Number: n, Footprint: int(d[1])<<8 | int(d[2]), Name: artnet.Text(d[3:])}
+	personalityCache.Store(key, p)
+	return p, true
 }
 
 // overheardFixtures shapes the node's GET /api/rdm/uid for one port.

@@ -426,6 +426,10 @@ func encodeParam(d artnet.ParamDescription, v any) ([]byte, error) {
 // believed. A variable so tests do not wait.
 var resetSettle = 2 * time.Second
 
+// editSettle is how long the read-back after an edit keeps asking a fixture
+// that does not answer. A variable so tests do not wait.
+var editSettle = 5 * time.Second
+
 func rereadAfter(r fixtureRef, wait time.Duration) (rdmFixture, error) {
 	end := time.Now().Add(wait)
 	for {
