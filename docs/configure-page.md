@@ -32,7 +32,11 @@ fixtures themselves are read over Art-Net RDM on UDP 6454 (`../internal/artnet`)
 `ArtTodRequest` to the port's `rdm_universe`, then RDM GETs of DEVICE_INFO, the manufacturer,
 model, label and software labels, the current personality's description and IDENTIFY_DEVICE.
 Writes to a fixture are RDM SETs of DMX_PERSONALITY, DMX_START_ADDRESS, DEVICE_LABEL and
-IDENTIFY_DEVICE, each read back. Page API: `GET /api/node/{ip}/rdm`, `PUT /api/node/{ip}/rdm/{port}`
+IDENTIFY_DEVICE, each read back; the read-back keeps asking for up to 5 s, because a fixture can be off
+the line for a moment while it takes a change. Personality descriptions are remembered per manufacturer,
+model, software version and personality count while the app runs, so a model's list is asked for once
+(one GET per personality), not from every fixture: each RDM request goes down a DMX line that may be
+carrying a show. Page API: `GET /api/node/{ip}/rdm`, `PUT /api/node/{ip}/rdm/{port}`
 `{"on": bool}`, `POST /api/node/{ip}/rdm/{port}/discovery`, `GET /api/node/{ip}/rdm/{port}/fixtures`,
 `POST /api/node/{ip}/rdm/{port}/fixture/{uid}` `{"personality"?, "start"?, "label"?, "identify"?}` and
 `GET /api/node/{ip}/rdm/{port}/fixture/{uid}/personalities`, and for the fixture page
@@ -137,7 +141,7 @@ Fixtures that share channels, or run past 512, are red with a note. **Export CSV
 
 Each fixture row has **ID** (identify on or off; the button stays orange while it is on, and **ID OFF (n)**
 on the port turns them all off) and **Edit**, which opens a row under the fixture: DMX address, label
-(32 plain ASCII characters) and personality (the list is read from the fixture when the row opens).
+(32 plain ASCII characters) and personality (the list is read from the fixture when the row opens, the first time for its model).
 While you type, it shows the channels the fixture would take and warns if they would share channels
 with another fixture on the port or run past 512; it still lets you save. Save sends personality first
 (it can change the channel count), then address, label, and reads the fixture back; if the fixture

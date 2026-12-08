@@ -41,6 +41,9 @@ type FakeFixture struct {
 	Silent       bool // never answer RDM (a device that has gone)
 	MuteReset    bool // do a factory reset but never acknowledge it
 	LateReset    bool // acknowledge a factory reset at once and apply it a moment later
+	// BusyAfterSet: after acknowledging a SET, answer nothing for this long, as a
+	// fixture taking a new personality does.
+	BusyAfterSet time.Duration
 	// What each channel is, for SLOT_INFO, and its name for SLOT_DESCRIPTION.
 	// A fixture with no Slots does not know either request, like many real ones.
 	Slots     []Slot
@@ -48,6 +51,7 @@ type FakeFixture struct {
 
 	timerSent bool
 	resetAt   time.Time // LateReset: acknowledged, applied from this moment
+	busyUntil time.Time // BusyAfterSet: silent until this moment
 }
 
 func (fx *FakeFixture) toDefaults() {
@@ -108,6 +112,8 @@ type FakeNode struct {
 	// Requests counts the RDM requests received, Flushes the ArtTodControl flushes.
 	Requests int
 	Flushes  int
+	// ByPID counts the RDM requests received for each parameter.
+	ByPID map[uint16]int
 }
 
 // ServeFake listens on addr ("127.0.0.1:0" in tests) and answers until Close.
@@ -254,6 +260,10 @@ func (f *FakeNode) answer(pa PortAddress, m []byte) []byte {
 	dest, src, tn, cc := UIDFromBytes(m[2:]), UIDFromBytes(m[8:]), m[14], m[19]
 	pid := binary.BigEndian.Uint16(m[20:22])
 	data := m[rdmHeaderLen : rdmHeaderLen+int(m[22])]
+	if f.ByPID == nil {
+		f.ByPID = map[uint16]int{}
+	}
+	f.ByPID[pid]++
 	var fx *FakeFixture
 	for _, x := range f.Ports[pa] {
 		if x.UID == dest {
@@ -267,7 +277,7 @@ func (f *FakeNode) answer(pa PortAddress, m []byte) []byte {
 			}
 		}
 	}
-	if fx == nil || fx.Silent || (cc != CCGet && cc != CCSet) {
+	if fx == nil || fx.Silent || (cc != CCGet && cc != CCSet) || time.Now().Before(fx.busyUntil) {
 		return nil
 	}
 	if !fx.resetAt.IsZero() && time.Now().After(fx.resetAt) {
@@ -315,6 +325,9 @@ func (f *FakeNode) answer(pa PortAddress, m []byte) []byte {
 			return nack(1)
 		default:
 			return nack(5)
+		}
+		if fx.BusyAfterSet > 0 {
+			fx.busyUntil = time.Now().Add(fx.BusyAfterSet)
 		}
 		return EncodeResponse(resp)
 	}

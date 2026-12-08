@@ -138,6 +138,8 @@ func newRDMNode(t *testing.T) (*fakeLumiRDM, *httptest.Server) {
 	Mount(mux, Options{})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
+	personalityCache.Clear() // other tests' fixtures share a model with other personalities
+	t.Cleanup(personalityCache.Clear)
 	resetRDMStore := func() { rdmStore.Lock(); rdmStore.m = map[string]*rdmNodeState{}; rdmStore.Unlock() }
 	resetRDMStore()
 	t.Cleanup(resetRDMStore)
@@ -715,5 +717,71 @@ func TestRDMFactoryResetKeepsAddressOfALateResetter(t *testing.T) {
 	defer n.fake.Unlock()
 	if code != 200 || out["note"] != "address 300 kept" || b.Start != 300 || b.Personality != 1 {
 		t.Errorf("%d %v; fixture start %d personality %d", code, out, b.Start, b.Personality)
+	}
+}
+
+// The personality list is asked for once per model and software: the second
+// fixture's list, and a second look at the first's, send no description requests.
+func TestRDMPersonalityListIsAskedOncePerModel(t *testing.T) {
+	n, srv := newRDMNode(t)
+	n.ios[1]["rdm"], n.ios[1]["rdm_universe"] = true, float64(1)
+	n.fake.Lock()
+	two := []artnet.FakePersonality{{Footprint: 10, Name: "Direct"}, {Footprint: 16, Name: "HSI"}}
+	n.fake.Ports[1][1].Personalities = two // ...C113, now the same list as ...C114
+	n.fake.Unlock()
+	asked := func() int {
+		n.fake.Lock()
+		defer n.fake.Unlock()
+		return n.fake.ByPID[artnet.PIDDMXPersonalityDescription]
+	}
+	list := func(uid string) {
+		t.Helper()
+		code, out := rdmCall(t, srv, "GET", "/rdm/1/fixture/"+uid+"/personalities", "")
+		ps, _ := out["personalities"].([]any)
+		if code != 200 || len(ps) != 2 || ps[1].(map[string]any)["name"] != "HSI" || ps[1].(map[string]any)["footprint"] != float64(16) || ps[1].(map[string]any)["number"] != float64(2) {
+			t.Fatalf("%s personalities %d %v", uid, code, out)
+		}
+	}
+	list("4F75:000DC114")
+	if got := asked(); got != 2 {
+		t.Fatalf("first list sent %d description requests, want 2", got)
+	}
+	list("4F75:000DC114")
+	list("4F75:000DC113")
+	// A read of the port names each fixture's personality from the same list.
+	if code, out := rdmCall(t, srv, "GET", "/rdm/1/fixtures", ""); code != 200 {
+		t.Fatalf("read %d %v", code, out)
+	}
+	if got := asked(); got != 2 {
+		t.Errorf("%d description requests after the same model was asked again, want 2", got)
+	}
+}
+
+// A fixture that goes quiet for a moment after taking a change is read back
+// once it answers, not reported as an error.
+func TestRDMEditWaitsForAFixtureBusyAfterTheChange(t *testing.T) {
+	n, srv := newRDMNode(t)
+	n.ios[1]["rdm"], n.ios[1]["rdm_universe"] = true, float64(1)
+	n.fake.Lock()
+	n.fake.Ports[1][0].BusyAfterSet = 1200 * time.Millisecond // longer than both tries of one request (2 x 300 ms)
+	n.fake.Unlock()
+	code, out := rdmCall(t, srv, "POST", "/rdm/1/fixture/4F75:000DC114", `{"start":120}`)
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if f := out["fixture"].(map[string]any); f["start"] != float64(120) {
+		t.Errorf("fixture after edit %v", f)
+	}
+
+	// One that never answers again is still an error, after the wait.
+	old := editSettle
+	editSettle = 500 * time.Millisecond
+	t.Cleanup(func() { editSettle = old })
+	n.fake.Lock()
+	n.fake.Ports[1][0].BusyAfterSet = time.Hour
+	n.fake.Unlock()
+	code, out = rdmCall(t, srv, "POST", "/rdm/1/fixture/4F75:000DC114", `{"start":130}`)
+	if code != 502 || !strings.Contains(out["error"].(string), "changed, but reading it back failed") {
+		t.Errorf("silent after the change: %d %v", code, out)
 	}
 }
