@@ -35,7 +35,7 @@ import (
 
 // version is the release this build belongs to. Builds from a v* tag set it
 // with -ldflags "-X main.version=<tag>"; a plain `go run .` shows this default.
-var version = "2.4.0"
+var version = "2.5.0"
 
 func openBrowser(url string) {
 	var cmd *exec.Cmd
