@@ -231,6 +231,8 @@ func main() {
 	if lanAtStart(args) {
 		startLAN(lan, os.Stdout)
 	}
+	// Say this copy is here and look for others: two copies do not know of each other's jobs.
+	stopPeers := luminex.StartPeers(luminex.PeerSelf{Version: version, Kind: "desktop", Port: port, LAN: func() bool { return lan.State().Enabled }})
 	commission.Start()
 	// Ctrl-C, or closing the Terminal window, would otherwise just cut the sACN output off: receivers then hold
 	// the last levels for their 2.5 s timeout. Stop sends each universe's "stream terminated" packets first.
@@ -239,6 +241,7 @@ func main() {
 	go func() {
 		<-quit
 		sacn.Output().Stop()
+		stopPeers() // goodbye, so the other copies' banner goes at once
 		os.Exit(0)
 	}()
 	serve := func() {

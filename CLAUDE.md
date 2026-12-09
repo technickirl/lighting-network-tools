@@ -138,6 +138,10 @@ git tag -a v1.7.1 -m "..." && git push origin v1.7.1
   app's own Bonjour browser, `luminex.SetExternalBrowser`, because iOS blocks our mDNS
   socket). A full-flow test in `luminex-commission-go/main_test.go` runs everything
   with no network at all.
+- Two copies of the tool on one network do not see each other's jobs, so each says it is
+  there and lists the others (`internal/luminex/peers.go`, mDNS service `_lnt-tools._tcp`;
+  the iPad app does it through the system in `ios/.../Peers.swift`), and the page shows a
+  banner. A peer's name and version are text from the network: escape them.
 - The UI is vanilla JS rendering from a server state snapshot (SSE for the device
   list, a WebSocket for a node's live state). No frameworks, no CDN, system fonts: it
   must work offline in a warehouse.
