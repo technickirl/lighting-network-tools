@@ -40,10 +40,10 @@ jobs:
     if: needs.secrets.outputs.ready == 'true'
     runs-on: macos-26 # App Store Connect takes only builds made with Xcode 26 or later
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the version is the v* tag, the build number the commit count
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: tools
