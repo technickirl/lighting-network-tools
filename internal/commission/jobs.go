@@ -76,6 +76,7 @@ type Job struct {
 	KeepIP       bool
 	Netmask      string
 	Gateway      string
+	IgnoreClash  bool // the operator ticked "Ignore address clashes": a target already in use is sent anyway
 	StartedAt    time.Time
 	Items        []*Item
 	Done         bool
@@ -215,6 +216,12 @@ func (j *Job) runOne(it *Item, userAuth *Auth) {
 	} else {
 		j.set(it, "checking", "Checking the device answers…")
 	}
+	// Meanwhile, for an address change: is the new address free right now? (addressTaken)
+	var taken chan string
+	if j.Kind == "apply" && !j.IgnoreClash {
+		taken = make(chan string, 1)
+		go func() { taken <- addressTaken(d, it.TargetIP, maskToCIDR(j.Netmask)) }()
+	}
 	auth, needsPw, err := findAuth(d, userAuth)
 	// Cancel pressed while this device was being checked (the check can take
 	// several seconds): nothing has been sent yet, and nothing is.
@@ -243,6 +250,12 @@ func (j *Job) runOne(it *Item, userAuth *Auth) {
 	// page sends after the addresses are confirmed, so this job only addresses.
 	var pre *request
 	var rq request
+	if taken != nil {
+		if why := <-taken; why != "" {
+			j.set(it, "failed", why)
+			return
+		}
+	}
 	if j.Kind == "apply" {
 		pre, rq = ipRequests(d, IPPlan{IP: it.TargetIP, Netmask: j.Netmask, Gateway: j.Gateway})
 		j.set(it, "sending", "Setting "+it.TargetIP+"…")

@@ -19,6 +19,9 @@ import (
 
 // Both packages on one server: newMux panics if their routes clash, and each page
 // has to be reachable where the other expects it. No device is contacted.
+// Real devices may be on this computer's network: an address job in these tests must not ask it who holds an address.
+func init() { commission.SilentNetworkForTests() }
+
 func TestBothPagesAndAPIsOnOneServer(t *testing.T) {
 	srv := httptest.NewServer(newMux(commission.Options{}))
 	defer srv.Close()
