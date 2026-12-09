@@ -40,7 +40,7 @@ finds nothing. The `.command` files run in a Terminal window, which is their log
 `DRY_RUN=1` logs every write request instead of sending it. Use it for a first run on
 real hardware.
 
-## Access from other devices
+## Remote access (from other devices)
 
 Access from another device (an iPad) is **on at start**, on every network the computer
 is on, Wi-Fi included, behind a six-digit PIN shown on the computer's own page. It is
