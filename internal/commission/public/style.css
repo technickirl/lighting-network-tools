@@ -444,6 +444,8 @@ span.grp-cell { cursor: default; }
 .so-form input.so-num-s { width: 44px; }
 #soName { width: 170px; }
 #soBanner { margin-top: 10px; }
+.so-bar label.so-over-on { color: var(--error); font-weight: 600; }
+.so-bar input[type=checkbox] { padding: 0; }
 .so-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 14px 0 12px; }
 .so-tab { font: 600 12px var(--sans); padding: 7px 14px; background: none; color: var(--muted); border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
 .so-tab.active { color: var(--accent); border-bottom-color: var(--accent); }

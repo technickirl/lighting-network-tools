@@ -80,6 +80,8 @@ type Receiver struct {
 	also    func() []uint16         // more universes to join: the ones this tool sends
 	joined  map[uint16]map[int]bool // universe → interface index
 	joinErr map[uint16]string
+	since   map[uint16]time.Time // when each universe was joined
+	extra   map[uint16]time.Time // universes Hear asked for, and until when
 	unis    map[uint16]map[CID]*source
 	disc    map[CID]*discovered
 	ifaces  []string
@@ -90,6 +92,7 @@ type Receiver struct {
 func newReceiver() *Receiver {
 	return &Receiver{
 		joined: map[uint16]map[int]bool{}, joinErr: map[uint16]string{},
+		since: map[uint16]time.Time{}, extra: map[uint16]time.Time{},
 		unis: map[uint16]map[CID]*source{}, disc: map[CID]*discovered{},
 		stop: make(chan struct{}), now: time.Now,
 	}
@@ -201,6 +204,13 @@ func (r *Receiver) wanted() map[uint16]bool {
 		}
 	}
 	now := r.now()
+	for u, until := range r.extra {
+		if now.After(until) {
+			delete(r.extra, u)
+			continue
+		}
+		want[u] = true
+	}
 	var found []uint16
 	for _, d := range r.disc {
 		if now.Sub(d.last) > discoverOK {
@@ -248,10 +258,12 @@ func (r *Receiver) reconcile() {
 		}
 		delete(r.joined, u)
 		delete(r.joinErr, u)
+		delete(r.since, u)
 	}
 	for u := range want {
 		if r.joined[u] == nil {
 			r.joined[u] = map[int]bool{}
+			r.since[u] = r.now()
 		}
 		delete(r.joinErr, u)
 		for i := range ifis {
@@ -265,6 +277,36 @@ func (r *Receiver) reconcile() {
 			}
 			r.joined[u][ifis[i].Index] = true
 		}
+	}
+}
+
+// Hear makes sure each of these universes has been listened to for at least d,
+// joining it now and waiting where it has not, so that "nobody else is sending"
+// is not said of a universe nobody listened to yet. Without a socket (a test)
+// it returns at once.
+func (r *Receiver) Hear(us []uint16, d time.Duration) {
+	r.mu.Lock()
+	if r.pc == nil {
+		r.mu.Unlock()
+		return
+	}
+	now := r.now()
+	for _, u := range us {
+		if r.joined[u] == nil {
+			// Long enough for the caller to start sending it, after which it stays joined as one of ours.
+			r.extra[u] = now.Add(d + 5*time.Second)
+		}
+	}
+	r.reconcile()
+	var wait time.Duration
+	for _, u := range us {
+		if t, ok := r.since[u]; ok && d-now.Sub(t) > wait {
+			wait = d - now.Sub(t)
+		}
+	}
+	r.mu.Unlock()
+	if wait > 0 {
+		time.Sleep(wait)
 	}
 }
 

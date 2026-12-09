@@ -7,7 +7,7 @@
 // Fixture and profile names can come from RDM or an imported file: esc() them.
 
 const soEls = {
-  status: $('soStatus'), bar: $('soBar'), state: $('soState'), sendTo: $('soSendTo'), dest: $('soDest'), iface: $('soIface'), priority: $('soPriority'), name: $('soName'),
+  status: $('soStatus'), bar: $('soBar'), state: $('soState'), sendTo: $('soSendTo'), dest: $('soDest'), iface: $('soIface'), priority: $('soPriority'), name: $('soName'), over: $('soOver'), overLabel: $('soOverLabel'),
   start: $('btnSoStart'), stop: $('btnSoStop'), clear: $('btnSoClear'), banner: $('soBanner'),
   fixtures: $('soFixtures'), channels: $('soChannels'), profiles: $('soProfiles'),
   addName: $('soAddName'), addProfile: $('soAddProfile'), addUniverse: $('soAddUniverse'), addAddress: $('soAddAddress'), addCount: $('soAddCount'),
@@ -47,8 +47,10 @@ function sacnOutShown(on) {
   soTimer = setInterval(soPoll, 500);
 }
 
+// Every post carries the "Send over other sources" tick: the server refuses to begin
+// sending a universe another source is on without it (start, send, levels, fixtures/add).
 async function soPost(path, body) {
-  const r = await fetch('/api/sacn/out/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const r = await fetch('/api/sacn/out/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ overOthers: soEls.over.checked }, body)) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
@@ -150,7 +152,19 @@ function soStartWhyNot() {
   if (!so.universes.some(u => u.sending)) return 'No universe is ticked to send';
   const p = Number(soEls.priority.value);
   if (!/^\d+$/.test(soEls.priority.value.trim()) || p > 200) return 'Priority runs from 0 to 200';
+  const o = soInTheWay(p);
+  if (o) return `${o.name || 'Another source'} (${o.ip}, priority ${o.priority}) is sending universe ${o.universe}: tick "Send over other sources" to start anyway`;
   return '';
+}
+// The first other source that this tool, at this priority, would mix with or take over on a
+// ticked universe; none once "Send over other sources" is ticked. The server checks the same.
+function soInTheWay(priority) {
+  if (soEls.over.checked) return null;
+  for (const u of so.universes) {
+    if (!u.sending) continue;
+    for (const o of u.others) if (o.priority <= priority || o.perAddress) return Object.assign({ universe: u.universe }, o);
+  }
+  return null;
 }
 
 function soRender() {
@@ -193,6 +207,7 @@ function soRender() {
   const how = so.sendTo === 'unicast' ? ` to ${sentTo.length} node${sentTo.length === 1 ? '' : 's'} (unicast)` : '';
   soEls.status.textContent = !running ? '— off' : us.length ? `— sending universe${us.length === 1 ? '' : 's'} ${us.join(', ')} at priority ${so.priority}${how}` : '— on, but no universe is ticked to send';
 
+  soEls.overLabel.classList.toggle('so-over-on', soEls.over.checked);
   const why = soStartWhyNot();
   soEls.start.disabled = !!why;
   soEls.start.title = why || `Start sending ${us.length} universe${us.length === 1 ? '' : 's'} (${us.join(', ')}) ` + (uni ? `to ${nodes.length} node${nodes.length === 1 ? '' : 's'}` : 'onto the network');
@@ -798,6 +813,7 @@ soEls.start.addEventListener('click', () => {
 soEls.stop.addEventListener('click', () => { if (!soEls.stop.disabled) soCommand('stop'); });
 soEls.clear.addEventListener('click', () => { if (!soEls.clear.disabled) soClear(); });
 soEls.priority.addEventListener('input', soRender);
+soEls.over.addEventListener('change', soRender);
 soEls.iface.addEventListener('change', soRender);
 soEls.sendTo.addEventListener('change', soRender);
 document.querySelector('.so-tabs').addEventListener('click', ev => {

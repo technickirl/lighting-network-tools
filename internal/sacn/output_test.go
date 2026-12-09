@@ -2,6 +2,7 @@ package sacn
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -629,5 +630,94 @@ func TestStartAndStopTogether(t *testing.T) {
 	time.Sleep(120 * time.Millisecond)
 	if !s.State().Running || len(c.data()) == before {
 		t.Errorf("running %v, %d packets since Start", s.State().Running, len(c.data())-before)
+	}
+}
+
+// A console already sending a universe stops this tool from starting on it, from
+// ticking it and from adding it while running, unless the request says to send over
+// other sources. A source at a higher priority is not in the way.
+func TestOtherSourceInTheWay(t *testing.T) {
+	_, c := testOutput(t)
+	rx, _ := Shared()
+	mux := http.NewServeMux()
+	Mount(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	call := func(path, body string) (int, string) {
+		t.Helper()
+		res, err := http.Post(srv.URL+"/api/sacn/out/"+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	expect := func(path, body string, code int, want string) {
+		t.Helper()
+		if got, ans := call(path, body); got != code || !strings.Contains(ans, want) {
+			t.Errorf("%s %s: %d, want %d with %q in\n%s", path, body, got, code, want, ans)
+		}
+	}
+	seq := uint8(0)
+	desk := func(u uint16, priority uint8) {
+		seq++
+		rx.handle(Data{CID: cid(7), Source: "Desk", Priority: priority, Seq: seq, Universe: u, Slots: []byte{255}}.Marshal(), net.IPv4(10, 0, 0, 9))
+	}
+	expect("fixtures/add", `{"name":"A","profile":"rgb","universe":1,"address":1}`, 200, `"universe":1`)
+	expect("send", `{"universe":2,"on":true}`, 200, `"universe":2`)
+	expect("send", `{"universe":2,"on":false}`, 200, `"universe":2`)
+	desk(1, 100)
+	desk(2, 100)
+
+	// The page is told who is there, and Start is refused at the same or a higher priority.
+	expect("send", `{"universe":1,"on":true}`, 200, `"others":[{"name":"Desk","ip":"10.0.0.9","priority":100}]`)
+	expect("start", `{"interface":"test0","priority":100}`, 400, "Desk (10.0.0.9, priority 100) is sending universe 1")
+	expect("start", `{"interface":"test0","priority":150}`, 400, "Nothing was sent")
+	if len(c.data()) != 0 {
+		t.Fatalf("sent %d packets though refused", len(c.data()))
+	}
+	// Below the desk's priority nodes ignore this tool, so it may start.
+	expect("start", `{"interface":"test0","priority":90}`, 200, `"running":true`)
+	// Running: universe 2 (unticked) and a new universe 3 stay out while the desk is on them at a lower priority.
+	desk(2, 50)
+	desk(3, 50)
+	expect("send", `{"universe":2,"on":true}`, 400, "is sending universe 2")
+	expect("send", `{"universe":0,"on":true}`, 400, "is sending universe 2")
+	expect("levels", `{"universe":3,"set":[[1,255]]}`, 400, "is sending universe 3")
+	expect("fixtures/add", `{"name":"B","profile":"rgb","universe":3,"address":1}`, 400, "is sending universe 3")
+	if _, carried := out.sender.Levels(3); carried || out.sender.Sending(2) {
+		t.Fatal("a refused universe is in the output")
+	}
+	// A universe already being sent is not asked about again.
+	expect("levels", `{"universe":1,"set":[[1,255]]}`, 200, `"ok":true`)
+	// Said out loud, it goes.
+	expect("send", `{"universe":2,"on":true,"overOthers":true}`, 200, `"sending":true`)
+	expect("levels", `{"universe":3,"set":[[1,255]],"overOthers":true}`, 200, `"ok":true`)
+	expect("stop", `{}`, 200, `"running":false`)
+	expect("start", `{"interface":"test0","priority":100}`, 400, "is sending universe")
+	expect("start", `{"interface":"test0","priority":100,"overOthers":true}`, 200, `"running":true`)
+}
+
+func TestInTheWay(t *testing.T) {
+	heard := map[int][]otherSource{
+		4: {{Name: "High", IP: "10.0.0.1", Priority: 150}},
+		5: {{Name: "", IP: "10.0.0.2", Priority: 100}},
+		6: {{Name: "Per channel", IP: "10.0.0.3", Priority: 200, PerAddress: true}},
+	}
+	for _, c := range []struct {
+		us       []uint16
+		priority int
+		want     string
+	}{
+		{[]uint16{1, 4}, 100, ""},
+		{[]uint16{4}, 150, "High (10.0.0.1, priority 150) is sending universe 4"},
+		{[]uint16{5}, 99, ""},
+		{[]uint16{5}, 100, "another source (10.0.0.2, priority 100) is sending universe 5"},
+		{[]uint16{6}, 100, "Per channel"}, // its one priority does not say who wins
+	} {
+		if got := inTheWay(heard, c.us, c.priority); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%v at %d: %q, want %q", c.us, c.priority, got, c.want)
+		}
 	}
 }

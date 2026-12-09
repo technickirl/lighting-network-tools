@@ -131,6 +131,13 @@ puts the levels on its DMX outputs, so treat Start like bringing up a fader on a
   at once; levels are kept. **Clear all levels** puts every fixture at its profile's defaults and
   everything else at zero. If another source is heard on a universe this tool sends, a banner names
   it and says who wins: the higher priority, or the higher level per channel when they are equal.
+  The tool will not begin sending a universe such a source is on at the same or a lower priority
+  (or with per-channel priorities): **Start output** is disabled and says who is there, and the
+  server refuses the start, a universe tick, a level or a patch that would add that universe while
+  sending. Tick **Send over other sources** to send anyway. A source at a higher priority is not in
+  the way, as nodes follow it. A universe not listened to yet is listened to for about a second
+  first. It is best effort: a source sending unicast straight to the nodes is not heard here, nor
+  is anything when the tool cannot listen (the banner says so).
 - **Fixtures**: add fixtures to the patch (name, profile, universe, address, how many in a row;
   names ending in a number count up). Each gets a tile with its dimmer (or all its channels when it
   has no dimmer), Off, Full, Highlight and Remove, and its other channels under More. **Remove
