@@ -270,12 +270,23 @@ at once.
 So every copy says it is there and looks for the others, over mDNS as the service `_lnt-tools._tcp`.
 While another copy is on the network, a banner on every tab names its computer and version, with
 **Open that copy** when that copy has Other devices on (it asks for that copy's PIN). The banner goes
-within a second or two of the other copy quitting, or after 35 s if it just vanished. It is a warning
-only: nothing is blocked.
+within a second or two of the other copy quitting, or after 35 s if it just vanished.
 
-A copy sends its computer's name, version, and (with Other devices on) its page's addresses and port.
+A copy also says which devices it is running a job on (address, factory reset or settings), from the
+start of the job until it is done. The other copies then hold off those devices: the banner says what
+that copy is doing, **Apply** and **Factory reset** are disabled while one of the ticked devices is in
+its job, the server refuses a job or settings run that includes one (409, nothing sent), and the
+Configure page of such a node is locked as it is during this copy's own job. The lock goes when the
+other copy says its job is done, or after 35 s if that copy vanished. It is by agreement only: two
+jobs started in the same instant both run, a job shorter than about 0.1 s is never announced, and
+RDM and sACN control are not covered. More than about 75 devices in one job locks every device in
+the other copies.
+
+A copy sends its computer's name, version, (with Other devices on) its page's addresses and port, and
+while a job runs its kind and the serials of its devices.
 Checked between two desktop copies on one Mac and between a Mac and the iPad app in the simulator
-(9 Dec 2026); not yet on Windows, a Raspberry Pi or a real iPad.
+(9 Dec 2026); not yet on Windows, a Raspberry Pi or a real iPad. The job lock was checked between two
+desktop copies in dry run against the fakes; the iPad app's side of it only compiles so far.
 
 ## Raspberry Pi (headless, starts at boot)
 

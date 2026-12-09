@@ -5,8 +5,10 @@ package luminex
 // Two copies know nothing of each other's jobs: both can address or reset the
 // same devices at once. So every copy says it is there, over mDNS as the
 // service _lnt-tools._tcp, and looks for the others; the page then warns and
-// offers the other copy's page. It is a warning only: nothing here stops a
-// write.
+// offers the other copy's page. A copy also says which devices it is running a
+// job on (SetPeerBusy), so the others can hold their own jobs and writes off
+// those devices until it has finished (PeerBusyWith). That is by agreement
+// only: a copy that says nothing, or starts in the same second, is not stopped.
 //
 // The desktop does both on one socket of its own on UDP 5353 (StartPeers),
 // shared with the OS's mDNS service as the scan's socket is. A tablet app
@@ -42,6 +44,9 @@ const (
 	peerMax      = 32               // copies kept: a flood of made-up ones cannot grow the list
 	peerNameMax  = 64
 	peerShortMax = 24
+	peerIDMax    = 64  // a device ID in a busy list
+	peerBusyMax  = 128 // device IDs kept from one copy
+	busyEntries  = 4   // TXT entries a busy list may fill; more devices than fit says "all"
 )
 
 // Peer is another running copy of the tool.
@@ -51,6 +56,11 @@ type Peer struct {
 	Version string `json:"version"` // its release
 	Kind    string `json:"kind"`    // "desktop" or "tablet"
 	URL     string `json:"url"`     // its page for other devices; "" when it has none to offer
+	// What it is doing now: the kind of job ("apply", "reset", "settings") and the IDs
+	// (Device.ID) of the devices it is on. BusyAll: more devices than it could list.
+	Job     string   `json:"job,omitempty"`
+	Busy    []string `json:"busy,omitempty"`
+	BusyAll bool     `json:"busyAll,omitempty"`
 
 	instance string
 	seen     time.Time
@@ -71,7 +81,108 @@ var peers = struct {
 	self     PeerSelf
 	list     map[string]*Peer // by ID
 	onChange func()
-}{list: map[string]*Peer{}}
+	job      string        // what this copy is doing now, "" when nothing
+	busy     []string      // the devices it is doing it to, sorted
+	kick     chan struct{} // our record changed: say it again now
+}{list: map[string]*Peer{}, kick: make(chan struct{}, 1)}
+
+// SetPeerBusy says which devices this copy is running a job on, by Device.ID, and
+// what kind; no devices means it has finished. The other copies are told at once.
+func SetPeerBusy(job string, ids []string) {
+	ids = append([]string(nil), ids...)
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		job = ""
+	}
+	peers.Lock()
+	same := peers.job == job && strings.Join(peers.busy, "\x00") == strings.Join(ids, "\x00")
+	peers.job, peers.busy = job, ids
+	peers.Unlock()
+	if same {
+		return
+	}
+	select {
+	case peers.kick <- struct{}{}:
+	default:
+	}
+}
+
+// PeerBusyWith is the other copy that says it is running a job on this device, if one does.
+func PeerBusyWith(id string) (Peer, bool) {
+	if id == "" {
+		return Peer{}, false
+	}
+	for _, p := range Peers() {
+		if p.BusyAll {
+			return p, true
+		}
+		for _, b := range p.Busy {
+			if b == id {
+				return p, true
+			}
+		}
+	}
+	return Peer{}, false
+}
+
+// busyTxt adds this copy's job and busy devices to its TXT record: the IDs joined
+// by commas over busy0, busy1…, each within a TXT entry's 255 octets. An ID that
+// cannot be written so, or more IDs than fit, says busyall instead: better that
+// the others hold off every device than miss one.
+func busyTxt(txt map[string]string, job string, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	txt["job"] = peerText(job, peerShortMax)
+	entries := []string{""}
+	for _, id := range ids {
+		if id == "" || len(id) > peerIDMax || strings.ContainsAny(id, ",=") || peerText(id, peerIDMax) != id {
+			entries = nil
+			break
+		}
+		last := len(entries) - 1
+		switch {
+		case entries[last] == "":
+			entries[last] = id
+		case len("busy0=")+len(entries[last])+1+len(id) <= 255:
+			entries[last] += "," + id
+		default:
+			entries = append(entries, id)
+		}
+		if len(entries) > busyEntries {
+			entries = nil
+			break
+		}
+	}
+	if entries == nil {
+		txt["busyall"] = "1"
+		return
+	}
+	for i, e := range entries {
+		txt["busy"+strconv.Itoa(i)] = e
+	}
+}
+
+// busyFromTxt reads another copy's job and busy devices into p.
+func busyFromTxt(p *Peer, txt map[string]string) {
+	p.BusyAll = txt["busyall"] == "1"
+	for i := 0; i < busyEntries; i++ {
+		for _, id := range strings.Split(txt["busy"+strconv.Itoa(i)], ",") {
+			if id = peerText(id, peerIDMax); id != "" && len(p.Busy) < peerBusyMax {
+				p.Busy = append(p.Busy, id)
+			}
+		}
+	}
+	if p.BusyAll || len(p.Busy) > 0 {
+		p.Job = peerText(txt["job"], peerShortMax)
+	}
+}
+
+// peerSame says nothing the page shows differs between two records of a copy.
+func peerSame(a, b *Peer) bool {
+	return a.Name == b.Name && a.Version == b.Version && a.Kind == b.Kind && a.URL == b.URL &&
+		a.Job == b.Job && a.BusyAll == b.BusyAll && strings.Join(a.Busy, ",") == strings.Join(b.Busy, ",")
+}
 
 // peerID is this copy's own ID, new at every start.
 func peerID() string {
@@ -152,6 +263,10 @@ func PeerRecord(self PeerSelf) (instance string, txt map[string]string) {
 		}
 		txt["port"], txt["ips"] = strconv.Itoa(self.Port), strings.Join(ips, ",")
 	}
+	peers.Lock()
+	job, busy := peers.job, peers.busy
+	peers.Unlock()
+	busyTxt(txt, job, busy)
 	return "lnt-" + id, txt
 }
 
@@ -170,6 +285,7 @@ func peerFromTxt(instance string, txt map[string]string, from net.IP, ifaces []I
 	if p.Name == "" {
 		p.Name = "another computer"
 	}
+	busyFromTxt(&p, txt)
 	port, _ := strconv.Atoi(txt["port"])
 	if port > 0 && port < 65536 {
 		// The address offered is one on a subnet of ours: from the copy's own list
@@ -215,7 +331,7 @@ func peerSeen(p Peer, now time.Time) bool {
 	}
 	p.seen = now
 	peers.list[p.ID] = &p
-	return old == nil || old.Name != p.Name || old.Version != p.Version || old.Kind != p.Kind || old.URL != p.URL
+	return old == nil || !peerSame(old, &p)
 }
 
 // peerGone drops the copy registered as instance (it said goodbye).
@@ -258,7 +374,7 @@ func ReportPeers(found []ExternalService) {
 	peers.Lock()
 	changed := len(next) != len(peers.list)
 	for id, p := range next {
-		if old := peers.list[id]; old == nil || old.Name != p.Name || old.Version != p.Version || old.URL != p.URL {
+		if old := peers.list[id]; old == nil || !peerSame(old, p) {
 			changed = true
 		}
 	}
@@ -277,7 +393,13 @@ func logPeers() {
 		return
 	}
 	for _, p := range list {
-		Logf("other copy: %q %s %s %s", p.Name, p.Kind, p.Version, p.URL)
+		doing := ""
+		if p.BusyAll {
+			doing = fmt.Sprintf(" (running a %s job on many devices)", p.Job)
+		} else if len(p.Busy) > 0 {
+			doing = fmt.Sprintf(" (running a %s job on %s)", p.Job, strings.Join(p.Busy, ", "))
+		}
+		Logf("other copy: %q %s %s %s%s", p.Name, p.Kind, p.Version, p.URL, doing)
 	}
 }
 
@@ -544,6 +666,8 @@ func runPeers(self PeerSelf, quit <-chan struct{}) error {
 		case <-early.C:
 			answer(peerTTL)
 			ask()
+		case <-peers.kick: // a job began or ended here: the others should know now
+			answer(peerTTL)
 		case <-tick.C:
 			ask()
 			if peersExpire(time.Now()) {

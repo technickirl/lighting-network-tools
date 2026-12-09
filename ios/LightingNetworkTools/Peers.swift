@@ -7,6 +7,10 @@
 // It runs only while the app is in front. iOS suspends the app soon after it
 // leaves the screen, and a suspended app must not go on being listed as a copy
 // somebody is working from.
+//
+// The record also says which devices this copy is running a job on, so the others
+// hold off them. That changes as jobs start and end, so the record is read again
+// every second and the registration updated when it differs.
 
 import dnssd
 import Foundation
@@ -18,12 +22,28 @@ final class Peers {
     private var registration: DNSServiceRef?
     private var browser: NWBrowser?
     private let queue = DispatchQueue(label: "peers")
+    private var timer: DispatchSourceTimer?
+    private var registered = "" // the TXT record registered now, as the JSON it came from
 
     func start() {
         guard registration == nil else { return }
         let service = LntmobilePeerService()
         let name = UIDevice.current.name
-        register(instance: LntmobilePeerInstance(name), service: service, txt: LntmobilePeerTxt(name))
+        let txt = LntmobilePeerTxt(name)
+        register(instance: LntmobilePeerInstance(name), service: service, txt: txt)
+        registered = txt
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self, let registration = self.registration else { return }
+            let now = LntmobilePeerTxt(name)
+            guard now != self.registered else { return }
+            let record = Peers.record(from: now)
+            let err = DNSServiceUpdateRecord(registration, nil, 0, UInt16(record.count), record, 0)
+            if err == kDNSServiceErr_NoError { self.registered = now } else { NSLog("Peer record update failed: \(err)") }
+        }
+        timer.resume()
+        self.timer = timer
 
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: service, domain: "local."), using: NWParameters())
         browser.browseResultsChangedHandler = { results, _ in
@@ -45,6 +65,8 @@ final class Peers {
     }
 
     func stop() {
+        timer?.cancel()
+        timer = nil
         browser?.cancel()
         browser = nil
         if let registration { DNSServiceRefDeallocate(registration) } // the system says goodbye for us
@@ -55,6 +77,15 @@ final class Peers {
     // The tablet has no page for other devices, so the port is only a placeholder
     // (9, discard) and the TXT record carries none: other copies offer no link to it.
     private func register(instance: String, service: String, txt json: String) {
+        let record = Peers.record(from: json)
+        var ref: DNSServiceRef?
+        let err = DNSServiceRegister(&ref, 0, 0, instance, service, nil, nil, UInt16(9).bigEndian,
+                                     UInt16(record.count), record, nil, nil)
+        if err == kDNSServiceErr_NoError { registration = ref } else { NSLog("Peer register failed: \(err)") }
+    }
+
+    // A TXT record from the JSON object of strings the Go side gives.
+    private static func record(from json: String) -> [UInt8] {
         var record = [UInt8]()
         if let data = json.data(using: .utf8),
            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
@@ -64,9 +95,6 @@ final class Peers {
                 record.append(contentsOf: entry)
             }
         }
-        var ref: DNSServiceRef?
-        let err = DNSServiceRegister(&ref, 0, 0, instance, service, nil, nil, UInt16(9).bigEndian,
-                                     UInt16(record.count), record, nil, nil)
-        if err == kDNSServiceErr_NoError { registration = ref } else { NSLog("Peer register failed: \(err)") }
+        return record
     }
 }

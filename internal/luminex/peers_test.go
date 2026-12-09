@@ -1,6 +1,7 @@
 package luminex
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -163,5 +164,87 @@ func TestPeerRecord(t *testing.T) {
 	on = true
 	if _, txt = PeerRecord(self); txt["port"] != "3800" {
 		t.Errorf("port %q with access on", txt["port"])
+	}
+}
+
+// A copy says which devices its job is on, the others read it back, and it is gone when the job is.
+func TestPeerBusy(t *testing.T) {
+	resetPeers(t)
+	t.Cleanup(func() { SetPeerBusy("", nil) })
+	self := PeerSelf{Name: "Desk Mac", Kind: "desktop"}
+	if _, txt := PeerRecord(self); txt["job"] != "" || txt["busy0"] != "" {
+		t.Fatalf("idle record says busy: %v", txt)
+	}
+	SetPeerBusy("reset", []string{"LUM-B", "LUM-A"})
+	select {
+	case <-peers.kick:
+	default:
+		t.Error("a new job did not ask for the record to be sent again")
+	}
+	SetPeerBusy("reset", []string{"LUM-A", "LUM-B"}) // the same: nothing to say again
+	select {
+	case <-peers.kick:
+		t.Error("an unchanged job was announced again")
+	default:
+	}
+	_, txt := PeerRecord(self)
+	if txt["job"] != "reset" || txt["busy0"] != "LUM-A,LUM-B" {
+		t.Fatalf("record %v", txt)
+	}
+	txt["id"] = "other"
+	p, ok := peerFromTxt("lnt-other", txt, nil, nil, "me")
+	if !ok || p.Job != "reset" || len(p.Busy) != 2 || p.BusyAll {
+		t.Fatalf("read back as %+v", p)
+	}
+	if !peerSeen(p, time.Now()) {
+		t.Error("a copy starting a job is not a change")
+	}
+	if got, ok := PeerBusyWith("LUM-B"); !ok || got.Name != "Desk Mac" {
+		t.Errorf("LUM-B: %+v %v", got, ok)
+	}
+	if _, ok := PeerBusyWith("LUM-C"); ok {
+		t.Error("LUM-C is in nobody's job")
+	}
+	if _, ok := PeerBusyWith(""); ok {
+		t.Error("a device without an ID matched")
+	}
+	idle, _ := peerFromTxt("lnt-other", map[string]string{"id": "other", "name": "Desk Mac", "job": "reset"}, nil, nil, "me")
+	if !peerSeen(idle, time.Now()) || idle.Job != "" {
+		t.Errorf("the job ending is not a change, or left its kind: %+v", idle)
+	}
+	if _, ok := PeerBusyWith("LUM-B"); ok {
+		t.Error("still held after the job ended")
+	}
+}
+
+// More devices than the record holds, or an ID it cannot carry, holds every device.
+func TestPeerBusyOverflow(t *testing.T) {
+	var many []string
+	for i := 0; i < 200; i++ {
+		many = append(many, fmt.Sprintf("LUM1000%05d", i))
+	}
+	for name, ids := range map[string][]string{"many": many, "comma": {"a,b"}, "long": {strings.Repeat("x", 80)}} {
+		txt := map[string]string{"id": "other"}
+		busyTxt(txt, "apply", ids)
+		if txt["busyall"] != "1" || txt["busy0"] != "" {
+			t.Errorf("%s: %v", name, txt)
+		}
+		if p, _ := peerFromTxt("i", txt, nil, nil, "me"); !p.BusyAll || p.Job != "apply" {
+			t.Errorf("%s read back as %+v", name, p)
+		}
+	}
+	txt := map[string]string{}
+	busyTxt(txt, "apply", many[:60]) // three entries' worth
+	n := 0
+	for k, v := range txt {
+		if len(k)+1+len(v) > 255 {
+			t.Errorf("entry %s is %d octets", k, len(k)+1+len(v))
+		}
+		if strings.HasPrefix(k, "busy") {
+			n += len(strings.Split(v, ","))
+		}
+	}
+	if n != 60 || txt["busyall"] != "" {
+		t.Errorf("60 devices written as %d: %v", n, txt)
 	}
 }

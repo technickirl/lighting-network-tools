@@ -26,6 +26,7 @@ header { grid-column: 1 / -1; background: var(--surface); border-bottom: 1px sol
 .banner.err { border-color: var(--error); background: #1c0404; color: #fca5a5; }
 .banner.info { border-color: var(--info); background: #0b1a2e; color: #bfdbfe; }
 .peer-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.peer-busy { color: var(--error); }
 a.btn { text-decoration: none; display: inline-block; }
 .banner code { color: inherit; background: rgba(255,255,255,.08); padding: 1px 4px; }
 

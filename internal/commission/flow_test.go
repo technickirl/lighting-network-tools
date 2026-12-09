@@ -404,3 +404,72 @@ func TestClientLogTakesAPageError(t *testing.T) {
 		t.Errorf("an empty message: %d", code)
 	}
 }
+
+// Another copy of the tool running a job on a device keeps this copy's jobs, settings
+// and Configure writes off it; this copy says the same of its own job, and stops saying
+// it when the job is done.
+func TestAnotherCopysJobHoldsTheDevice(t *testing.T) {
+	srv, n := startFlow(t)
+	t.Cleanup(func() { luminex.ReportPeers(nil); luminex.SetPeerBusy("", nil) })
+	busyTxt := func() string {
+		announceBusy() // the broadcaster's part, which Start runs and this test does not
+		_, txt := luminex.PeerRecord(luminex.PeerSelf{Name: "me"})
+		return txt["job"] + ":" + txt["busy0"]
+	}
+	said := make(chan string, 1)
+	dev := newWire(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			got := ""
+			for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline) && got != "reset:"+flowID; time.Sleep(10 * time.Millisecond) {
+				got = busyTxt()
+			}
+			said <- got
+			n.set(flowNode("2.0.0.9", "LumiNode12"))
+			w.WriteHeader(204)
+		}
+	})
+	n.set(flowNode(dev.addr(), "Node A"))
+	doScan()
+
+	other := func(txt map[string]string) {
+		txt["id"], txt["name"] = "othercopy", "Stage iPad"
+		luminex.ReportPeers([]luminex.ExternalService{{Instance: "lnt-othercopy", Txt: txt}})
+	}
+	other(map[string]string{"job": "apply", "busy0": "LUM000000001," + flowID})
+	want := "Another copy of this tool (Stage iPad) is running an address job on Node A. Nothing was sent."
+	if code, body := postJSON(t, srv.URL+"/api/reset", `{"ids":["`+flowID+`"]}`); code != 409 || !strings.Contains(body, want) {
+		t.Errorf("reset while held: %d %s", code, body)
+	}
+	if code, body := postJSON(t, srv.URL+"/api/apply", `{"items":[{"id":"`+flowID+`","newIp":"192.168.12.3"}]}`); code != 409 || !strings.Contains(body, want) {
+		t.Errorf("apply while held: %d %s", code, body)
+	}
+	if locked, why := Locked(dev.addr()); !locked || !strings.Contains(why, want) {
+		t.Errorf("Configure writes while held: %v %q", locked, why)
+	}
+	if s := apiState(t, srv); len(s.Peers) != 1 || s.Peers[0].Job != "apply" || len(s.Peers[0].Busy) != 2 {
+		t.Errorf("the page is told %+v", s.Peers)
+	}
+	for _, r := range dev.requests() {
+		if r.Method != "GET" {
+			t.Errorf("sent %s %s while held", r.Method, r.Path)
+		}
+	}
+
+	// Its job over, the device is ours again, and the others hear of our job while it runs.
+	other(map[string]string{})
+	if locked, why := Locked(dev.addr()); locked {
+		t.Errorf("still locked: %q", why)
+	}
+	if code, body := postJSON(t, srv.URL+"/api/reset", `{"ids":["`+flowID+`"]}`); code != 202 {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	if got := <-said; got != "reset:"+flowID {
+		t.Errorf("during the job this copy said %q", got)
+	}
+	waitItem(t, srv, "done")
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline) && busyTxt() != ":"; time.Sleep(10 * time.Millisecond) {
+	}
+	if got := busyTxt(); got != ":" {
+		t.Errorf("after the job this copy still says %q", got)
+	}
+}

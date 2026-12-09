@@ -597,10 +597,23 @@ function renderPeers() {
     if (!p.url) open = `<button class="btn btn-small" disabled title="${p.kind === 'tablet' ? 'A tablet app has no page to open from here' : 'Access from other devices is off on that copy'}">Open that copy</button>`;
     else if (state.tablet) open = `<span class="muted">Its page: ${esc(p.url)}</span>`;
     else open = `<a class="btn btn-small" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open that copy's page (it asks for its PIN)">Open that copy</a>`;
-    return `<div class="peer-row">${what} ${open}</div>`;
+    const n = (p.busy || []).length;
+    const doing = !p.busyAll && !n ? '' : ` <strong class="peer-busy">running ${peerJobWord(p.job)} on ${p.busyAll ? 'many devices' : n === 1 ? esc(peerDeviceName(p.busy[0])) : `${n} devices`}</strong>`;
+    return `<div class="peer-row">${what}${doing} ${open}</div>`;
   }).join('');
   b.innerHTML = `<strong>${peers.length === 1 ? 'Another copy of this tool is' : `${peers.length} other copies of this tool are`} running on this network.</strong> ` +
-    `Copies do not see each other's jobs: two can change the same device at once. Work from one copy.${rows}`;
+    `While one copy runs a job, the others hold off the devices in it, but that is all they share: work from one copy.${rows}`;
+}
+function peerJobWord(job) { return { apply: 'an address job', reset: 'a factory reset', settings: 'a settings job' }[job] || 'a job'; }
+function peerDeviceName(id) { const d = (state.devices || []).find(x => x.id === id); return d ? (d.name || d.serial || id) : id; }
+// Why these devices cannot be sent a job now: another copy says it is running one on
+// one of them. The server refuses the same.
+function peerHoldWhy(devs) {
+  for (const p of state.peers || []) {
+    const d = devs.find(x => p.busyAll || (p.busy || []).includes(x.id));
+    if (d) return `Another copy (${p.name}) is running ${peerJobWord(p.job)} on ${d.name || d.serial}: wait for it to finish`;
+  }
+  return '';
 }
 
 function renderBanner() {
@@ -800,14 +813,15 @@ function renderButtons() {
   const octetOk = inRange(parseInt(els.allOctetInput.value), 1, 254);
   const why = busy || comboRun || applyRun ? 'Busy' : !sel.length ? 'No devices ticked' : !wantIp && !picked ? 'Tick IP addresses or a setting to apply'
     : wantIp && method === 'simple' && !octetOk ? 'Enter a 4th octet from 1 to 254'
-    : !numbered ? 'Fix the numbering note under the table first' : cablingWhy || problem;
+    : !numbered ? 'Fix the numbering note under the table first' : cablingWhy || problem || peerHoldWhy(sel);
   els.btnApply.disabled = !!why;
   els.btnApply.title = why;
   viewEls.scan.disabled = busy;
   viewEls.scan.title = els.btnScan.title;
   const writing = busy || !!comboRun || !!applyRun || !!(S && S.running());   // an Apply, or its settings stage, is still sending
-  els.btnReset.disabled = writing || !sel.length;
-  els.btnReset.title = sel.length ? (writing ? 'Busy' : '') : 'No devices ticked';
+  const held = peerHoldWhy(sel);
+  els.btnReset.disabled = writing || !sel.length || !!held;
+  els.btnReset.title = sel.length ? (writing ? 'Busy' : held) : 'No devices ticked';
   els.keepProfiles.disabled = busy;
   els.keepIp.disabled = busy;
   els.keepIp.parentElement.title = busy ? 'Busy' : 'Devices keep their IP address, mask and gateway through the factory reset.';
