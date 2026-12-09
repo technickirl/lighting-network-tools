@@ -137,6 +137,7 @@
           <label>From <select id="soIface"></select></label>
           <label>Priority <input type="text" inputmode="numeric" id="soPriority" value="100" autocomplete="off"></label>
           <label>Name <input type="text" id="soName" maxlength="63" autocomplete="off"></label>
+          <label id="soOverLabel" title="Unticked, the tool will not start sending a universe that another source (a console) is already sending at the same or a lower priority. Tick to send anyway"><input type="checkbox" id="soOver"> Send over other sources</label>
           <span class="spacer"></span>
           <button class="btn btn-primary" id="btnSoStart" disabled>Start output</button>
           <button class="btn btn-danger" id="btnSoStop" disabled>Stop output</button>

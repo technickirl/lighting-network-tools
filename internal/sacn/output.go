@@ -13,6 +13,7 @@ package sacn
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -664,6 +665,104 @@ type otherSource struct {
 	Name     string `json:"name"`
 	IP       string `json:"ip"`
 	Priority int    `json:"priority"`
+	// PerAddress: it sends a priority per channel, so its one priority does not say who wins.
+	PerAddress bool `json:"perAddress,omitempty"`
+}
+
+// hearFor is how long a universe is listened to before "nobody else sends it" is believed.
+// A source repeats its levels at least about once a second.
+const hearFor = 1200 * time.Millisecond
+
+// heard is the other live sources on each universe, and why the tool cannot listen when it cannot.
+// It asks the receiver, which asks the sender for its universes: call it without o.mu held.
+func (o *output) heard() (map[int][]otherSource, string) {
+	heard := map[int][]otherSource{}
+	rx, err := Shared()
+	if err != nil {
+		// Without the receiver nothing can be heard, so "no other source" would be a guess. Say so.
+		return heard, err.Error()
+	}
+	own := o.sender.CID().String()
+	for _, u := range rx.Status().Universes {
+		for _, s := range u.Sources {
+			if s.Live && !s.Preview && s.CID != own {
+				heard[u.Universe] = append(heard[u.Universe], otherSource{Name: s.Name, IP: s.IP, Priority: s.Priority, PerAddress: s.PerAddressPriority})
+			}
+		}
+	}
+	return heard, ""
+}
+
+// inTheWay names a source this tool would mix with or take over by sending one of these
+// universes at this priority, or is empty. A source at a higher priority is not in the way:
+// nodes follow it and ignore this tool.
+func inTheWay(heard map[int][]otherSource, us []uint16, priority int) string {
+	for _, u := range us {
+		for _, s := range heard[int(u)] {
+			if s.Priority > priority && !s.PerAddress {
+				continue
+			}
+			name := s.Name
+			if name == "" {
+				name = "another source"
+			}
+			return fmt.Sprintf("%s (%s, priority %d) is sending universe %d, and nodes would mix this tool's levels with it or follow this tool instead. Nothing was sent. Tick \"Send over other sources\" to send anyway.", name, s.IP, s.Priority, u)
+		}
+	}
+	return ""
+}
+
+// mayJoin refuses to begin sending these universes while another source is in the way,
+// unless over is set. It listens first where the receiver has not yet. When the tool
+// cannot listen at all it lets the send go: the page says so in its banner.
+// Call it without o.mu held.
+func (o *output) mayJoin(us []uint16, priority int, over bool) error {
+	if over || len(us) == 0 {
+		return nil
+	}
+	rx, err := Shared()
+	if err != nil {
+		return nil
+	}
+	rx.Hear(us, hearFor)
+	heard, _ := o.heard()
+	if msg := inTheWay(heard, us, priority); msg != "" {
+		luminex.Warnf("sACN output: refused, %s", msg)
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// ticked is the carried universes that are sent while the output is on.
+func (o *output) ticked() []uint16 {
+	o.mu.Lock()
+	o.load()
+	o.mu.Unlock()
+	us := []uint16{}
+	for _, u := range o.sender.Universes() {
+		if o.sender.Sending(u) {
+			us = append(us, u)
+		}
+	}
+	return us
+}
+
+// wouldBegin is those of these universes the running output is not sending yet,
+// or none when the output is off (Start checks them all then).
+func (o *output) wouldBegin(us ...int) []uint16 {
+	if !o.sender.State().Running {
+		return nil
+	}
+	o.mu.Lock()
+	o.load()
+	o.mu.Unlock()
+	var out []uint16
+	for _, u := range us {
+		if u >= 1 && u <= MaxUniverse && !o.sender.Sending(uint16(u)) {
+			out = append(out, uint16(u))
+		}
+	}
+	return out
 }
 
 type outUniverse struct {
@@ -691,21 +790,7 @@ type outState struct {
 
 func (o *output) state() outState {
 	// Ask the receiver first: it asks the sender for its universes, so neither lock is held across the other.
-	heard := map[int][]otherSource{}
-	rxError := ""
-	if rx, err := Shared(); err != nil {
-		// Without the receiver nothing can be heard, so "no other source" would be a guess. Say so.
-		rxError = err.Error()
-	} else {
-		own := o.sender.CID().String()
-		for _, u := range rx.Status().Universes {
-			for _, s := range u.Sources {
-				if s.Live && !s.Preview && s.CID != own {
-					heard[u.Universe] = append(heard[u.Universe], otherSource{Name: s.Name, IP: s.IP, Priority: s.Priority})
-				}
-			}
-		}
-	}
+	heard, rxError := o.heard()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.load()
@@ -797,16 +882,24 @@ func mountOutput(mux *http.ServeMux) {
 			// the page's LumiNodes and LumiCores, which the sender checks again.
 			SendTo       string   `json:"sendTo"`
 			Destinations []string `json:"destinations"`
+			// OverOthers starts even where another source is sending one of the universes.
+			OverOthers bool `json:"overOthers"`
 		}
 		if err := readBody(r, &body); err != nil {
 			fail(w, err)
 			return
 		}
-		do(w, func() error {
-			if body.Priority == nil {
-				p := DefaultPriority
-				body.Priority = &p
+		if body.Priority == nil {
+			p := DefaultPriority
+			body.Priority = &p
+		}
+		if !o.sender.State().Running {
+			if err := o.mayJoin(o.ticked(), *body.Priority, body.OverOthers); err != nil {
+				fail(w, err)
+				return
 			}
+		}
+		do(w, func() error {
 			if len(o.sender.Universes()) == 0 {
 				return fmt.Errorf("nothing to send yet: patch a fixture or set a channel first")
 			}
@@ -841,8 +934,9 @@ func mountOutput(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/sacn/out/levels", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Universe int      `json:"universe"`
-			Set      [][2]int `json:"set"` // [address, level] pairs
+			Universe   int      `json:"universe"`
+			Set        [][2]int `json:"set"` // [address, level] pairs
+			OverOthers bool     `json:"overOthers"`
 		}
 		if err := readBody(r, &body); err != nil {
 			fail(w, err)
@@ -859,6 +953,13 @@ func mountOutput(mux *http.ServeMux) {
 		if body.Universe < 1 || body.Universe > MaxUniverse {
 			fail(w, fmt.Errorf("universes run from 1 to %d", MaxUniverse))
 			return
+		}
+		// A level on a universe the running output does not carry yet starts sending it.
+		if _, carried := o.sender.Levels(uint16(body.Universe)); !carried {
+			if err := o.mayJoin(o.wouldBegin(body.Universe), o.sender.State().Priority, body.OverOthers); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		if err := o.sender.Set(uint16(body.Universe), set); err != nil {
 			fail(w, err)
@@ -893,12 +994,26 @@ func mountOutput(mux *http.ServeMux) {
 	// Tick or untick a universe for sending; universe 0 is every one carried.
 	mux.HandleFunc("POST /api/sacn/out/send", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Universe int  `json:"universe"`
-			On       bool `json:"on"`
+			Universe   int  `json:"universe"`
+			On         bool `json:"on"`
+			OverOthers bool `json:"overOthers"`
 		}
 		if err := readBody(r, &body); err != nil {
 			fail(w, err)
 			return
+		}
+		if body.On {
+			us := []int{body.Universe}
+			if body.Universe == 0 {
+				us = us[:0]
+				for _, u := range o.sender.Universes() {
+					us = append(us, int(u))
+				}
+			}
+			if err := o.mayJoin(o.wouldBegin(us...), o.sender.State().Priority, body.OverOthers); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		do(w, func() error { return o.setSend(body.Universe, body.On) })
 	})
@@ -909,10 +1024,18 @@ func mountOutput(mux *http.ServeMux) {
 			Universe int    `json:"universe"`
 			Address  int    `json:"address"`
 			Count    int    `json:"count"`
+			// OverOthers patches onto a universe the running output would then start sending over another source.
+			OverOthers bool `json:"overOthers"`
 		}
 		if err := readBody(r, &body); err != nil {
 			fail(w, err)
 			return
+		}
+		if _, carried := o.sender.Levels(uint16(max(body.Universe, 0))); !carried {
+			if err := o.mayJoin(o.wouldBegin(body.Universe), o.sender.State().Priority, body.OverOthers); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		if body.Count == 0 {
 			body.Count = 1
