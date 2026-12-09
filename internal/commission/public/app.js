@@ -594,7 +594,7 @@ function renderPeers() {
   const rows = peers.map(p => {
     const what = `<strong>${esc(p.name)}</strong>${p.kind === 'tablet' ? ' (tablet app)' : ''}${p.version ? ` <span class="muted">v${esc(p.version)}</span>` : ''}`;
     let open;
-    if (!p.url) open = `<button class="btn btn-small" disabled title="${p.kind === 'tablet' ? 'A tablet app has no page to open from here' : 'Access from other devices is off on that copy'}">Open that copy</button>`;
+    if (!p.url) open = `<button class="btn btn-small" disabled title="${p.kind === 'tablet' ? 'A tablet app has no page to open from here' : 'Remote access is off on that copy'}">Open that copy</button>`;
     else if (state.tablet) open = `<span class="muted">Its page: ${esc(p.url)}</span>`;
     else open = `<a class="btn btn-small" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open that copy's page (it asks for its PIN)">Open that copy</a>`;
     const n = (p.busy || []).length;

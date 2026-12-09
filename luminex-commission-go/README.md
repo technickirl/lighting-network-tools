@@ -238,14 +238,14 @@ a computer (all-zero levels on universe 63999).
 
 ## Using it from an iPad
 
-**Other devices** at the top of the right-hand column turns on access from another device on the
+**Remote access** at the top of the right-hand column turns on access from another device on the
 network, such as an iPad on an access point on the show network. It is **on every time the tool starts**
 (since 1.6.7; start it with `--no-lan` to have it off), with the saved PIN if there is one, else a new
 random PIN shown on this computer's page and in its window. It listens on every network this computer is
 on, Wi-Fi included, so anyone there who has the PIN can sign in: turn it off on a network you don't trust.
 **Turn on** listens on each of this computer's own addresses as well (same port), lists the addresses
 to open on the iPad (e.g. `http://192.168.1.201:3800`), and shows a six-digit PIN; the header shows
-OTHER DEVICES ON. The iPad gets a PIN page first (it signs in as soon as the sixth digit is in, and sends the PIN in the background rather than as a form, so the browser has no insecure-form warning to show); the right PIN signs it in for 12 hours (a cookie
+REMOTE ACCESS ON (a setting: it does not mean a device is connected). The iPad gets a PIN page first (it signs in as soon as the sixth digit is in, and sends the PIN in the background rather than as a form, so the browser has no insecure-form warning to show); the right PIN signs it in for 12 hours (a cookie
 other sites cannot use). Five wrong PINs lock PIN entry for a minute. **New PIN** signs every device
 out; **Turn off** closes the listeners and drops open connections. Only this computer can see the PIN
 or switch access: on the iPad the switch is shown disabled. A signed-in device can do everything the
@@ -266,19 +266,19 @@ Mac, `%AppData%\luminex-commission\` on Windows; `LUMINEX_LAN_PIN_FILE` moves it
 column, the right-hand column below the page, the address-numbering, Fixtures and Other Art-Net nodes
 tables as one card per row, and buttons and fields sized for a finger (fields use 16 px text, so iOS
 does not zoom in on them). Nothing is left out. **Page layout** in the right-hand column (below
-Other devices) chooses **Auto**, **Phone** or **Desktop**; each browser remembers its own choice, so a
+Remote access) chooses **Auto**, **Phone** or **Desktop**; each browser remembers its own choice, so a
 tablet can be set to Phone, or a phone to the full layout.
 
 ## Two copies on one network
 
-Two people can share one copy (the second joins through **Other devices** with the PIN): they then
+Two people can share one copy (the second joins through **Remote access** with the PIN): they then
 see the same list and the same job, and only one job runs at a time. Two separate copies, such as the
 desktop tool and the iPad app, know nothing of each other's jobs, and both can change the same device
 at once.
 
 So every copy says it is there and looks for the others, over mDNS as the service `_lnt-tools._tcp`.
 While another copy is on the network, a banner on every tab names its computer and version, with
-**Open that copy** when that copy has Other devices on (it asks for that copy's PIN). The banner goes
+**Open that copy** when that copy has Remote access on (it asks for that copy's PIN). The banner goes
 within a second or two of the other copy quitting, or after 35 s if it just vanished.
 
 A copy also says which devices it is running a job on (address, factory reset or settings), from the
@@ -291,7 +291,7 @@ jobs started in the same instant both run, a job shorter than about 0.1 s is nev
 RDM and sACN control are not covered. More than about 75 devices in one job locks every device in
 the other copies.
 
-A copy sends its computer's name, version, (with Other devices on) its page's addresses and port, and
+A copy sends its computer's name, version, (with Remote access on) its page's addresses and port, and
 while a job runs its kind and the serials of its devices.
 Checked between two desktop copies on one Mac and between a Mac and the iPad app in the simulator
 (9 Dec 2026); not yet on Windows, a Raspberry Pi or a real iPad. The job lock was checked between two
@@ -342,7 +342,7 @@ WantedBy=multi-user.target
 sudo systemctl enable --now luminex-commission
 ```
 
-**Other devices** is on at start, which a Pi needs, because nobody can open its own page to
+**Remote access** is on at start, which a Pi needs, because nobody can open its own page to
 turn it on (`--lan` from 1.6.6 is still accepted and changes nothing). Open `http://<pi-address>:3800` on the iPad or laptop and sign in with the PIN. The page
 itself is only on the Pi, so the switch and the PIN controls stay disabled for every other
 device. To change the PIN, run `--save-pin` again and then `sudo systemctl restart luminex-commission`.
@@ -397,7 +397,7 @@ against live) is not opened: it says so and exits with 1, so quit that one first
 moves on to 3801 and up as before. `--port N` or `PORT=N` skips the check and keeps the old walk to the next free
 port. On Windows the message stays up for 5 s before the console window closes.
 
-Options: `--no-open`, `--port N`, `PORT=N`, `--no-lan` (other devices off at start), `--save-pin NNNNNN` (save the PIN and exit), `MDNS_BACKEND=mdns|dns-sd`,
+Options: `--no-open`, `--port N`, `PORT=N`, `--no-lan` (remote access off at start), `--save-pin NNNNNN` (save the PIN and exit), `MDNS_BACKEND=mdns|dns-sd`,
 `DEVICE_PORT=N`, `DEVICE_ARTNET_PORT=N` and `ARTNET_LISTEN_PORT=N` (testing only). RDM
 needs UDP 6454: close any other Art-Net software on the laptop, or the RDM views fall back
 to what each node has overheard. Releases ship each Mac binary in a zip, which keeps

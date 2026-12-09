@@ -402,7 +402,7 @@ span.grp-cell { cursor: default; }
 .fx-table tr.fx-why-row td { border-top: none; padding-top: 0; }
 .fx-port { overflow-x: auto; }
 
-/* Other devices (iPad access) */
+/* Remote access (iPad access) */
 .lan-box { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .lan-body { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .lan-url { color: var(--accent); font-size: 13px; user-select: all; }
