@@ -399,6 +399,10 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": msg})
 		return
 	}
+	if why := heldElsewhere(ids...); why != "" {
+		writeJSON(w, 409, map[string]string{"error": why})
+		return
+	}
 	run := &SettingsRun{id: strconv.FormatInt(nowMs(), 36), action: body.Action}
 	for _, d := range devs {
 		run.items = append(run.items, &SettingsItem{ID: d.ID, Device: d, Value: values[d.ID], Status: "queued", Label: settingStatusLabel["queued"]})

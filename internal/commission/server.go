@@ -149,6 +149,7 @@ func notify() {
 func broadcaster() {
 	for range notifyCh {
 		time.Sleep(80 * time.Millisecond)
+		announceBusy()
 		clientsMu.Lock()
 		open := len(clients)
 		clientsMu.Unlock()
@@ -529,6 +530,16 @@ func validMask(s string) bool {
 }
 
 func startJob(w http.ResponseWriter, job *Job) {
+	var ids []string
+	if job != nil {
+		for _, it := range job.Items {
+			ids = append(ids, it.ID)
+		}
+	}
+	if why := heldElsewhere(ids...); why != "" {
+		writeJSON(w, 409, map[string]string{"error": why})
+		return
+	}
 	state.mu.Lock()
 	if state.job != nil && !state.job.snapshot().Done {
 		state.mu.Unlock()
@@ -783,6 +794,73 @@ func setTicked(ids []string, ticked bool) {
 	notify()
 }
 
+// announceBusy tells the other copies of the tool which devices this one is running
+// a job on: every device of a job or settings run until it is done.
+func announceBusy() {
+	state.mu.Lock()
+	job, run := state.job, state.settings
+	state.mu.Unlock()
+	kind, ids := "", []string(nil)
+	if job != nil {
+		if s := job.snapshot(); !s.Done {
+			kind = s.Kind
+			for _, it := range s.Items {
+				ids = append(ids, it.ID)
+			}
+		}
+	}
+	if run != nil {
+		if s := run.snapshot(); !s.Done {
+			if kind == "" {
+				kind = "settings"
+			}
+			for _, it := range s.Items {
+				ids = append(ids, it.ID)
+			}
+		}
+	}
+	luminex.SetPeerBusy(kind, ids)
+}
+
+// heldElsewhere is why none of these devices may be written to now, when another copy
+// of the tool says it is running a job on one of them; "" when none does. It is by
+// agreement between copies and lasts only while that copy keeps saying so.
+func heldElsewhere(ids ...string) string {
+	for _, id := range ids {
+		p, ok := luminex.PeerBusyWith(id)
+		if !ok {
+			continue
+		}
+		name := id
+		state.mu.Lock()
+		for _, d := range state.devices {
+			if d.ID == id && d.Name != "" {
+				name = d.Name
+			}
+		}
+		state.mu.Unlock()
+		what := map[string]string{"apply": "an address job", "reset": "a factory reset", "settings": "a settings job"}[p.Job]
+		if what == "" {
+			what = "a job"
+		}
+		return fmt.Sprintf("Another copy of this tool (%s) is running %s on %s. Nothing was sent. Wait for it to finish, or work from that copy.", p.Name, what, name)
+	}
+	return ""
+}
+
+// heldElsewhereAt is heldElsewhere for the devices listed at an address.
+func heldElsewhereAt(ip string) string {
+	var ids []string
+	state.mu.Lock()
+	for _, d := range state.devices {
+		if d.IP == ip {
+			ids = append(ids, d.ID)
+		}
+	}
+	state.mu.Unlock()
+	return heldElsewhere(ids...)
+}
+
 // busyItem finds an item a running job is working on that matches.
 func busyItem(match func(*Item) bool) (*Job, *Item) {
 	state.mu.Lock()
@@ -824,6 +902,9 @@ func Locked(ip string) (bool, string) {
 	if it == nil {
 		if settingsBusy(func(it *SettingsItem) bool { return it.Device.IP == ip }) {
 			return true, "Settings being changed by a running job."
+		}
+		if why := heldElsewhereAt(ip); why != "" {
+			return true, why
 		}
 		return false, ""
 	}
@@ -869,6 +950,8 @@ func handleDevice(w http.ResponseWriter, r *http.Request) {
 		out["locked"], out["why"] = true, busyWhy(job)
 	} else if settingsBusy(func(it *SettingsItem) bool { return it.ID == id }) {
 		out["locked"], out["why"] = true, "Settings being changed by a running job."
+	} else if why := heldElsewhere(id); why != "" {
+		out["locked"], out["why"] = true, why
 	}
 	writeJSON(w, 200, out)
 }
