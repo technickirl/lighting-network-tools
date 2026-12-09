@@ -78,7 +78,16 @@ another maker's node (read only, if RDM is already on there). **Rediscover all**
 on search its line again (for fixtures still powering up when RDM went on), waits for each list to change and settle (or
 25 s), and reads.
 
-Fixtures on the universe can be selected across nodes: a tick on each row, and a **Select** row (All, one button per model,
+The fixtures show as tiles, as on a node's RDM tab (**TABLE** switches to rows; the choice is kept), each with its node
+and port. A tap on a tile identifies that fixture, and a tap on another moves the identify there; a double tap opens the
+fixture page beside the tiles (address, label and personality under **EDIT**, the fixture's own settings, sensors,
+**RESTART…** and **FACTORY RESET…** with **KEEP ADDRESS**). A tap on a tile's address opens the keypad at the bottom of the
+screen: **SEND & NEXT** sets it and moves to the next fixture on the universe, whichever node it is on, and its warnings
+check every fixture on the universe. **FOLLOW ID** identifies the keypad's fixture and every ticked one; **ID OFF** turns
+identify off on all of them. Every identify this page turned on goes off when another universe is picked or the page
+closes. Each is the same request the RDM tab sends, to the node the fixture is on.
+
+Fixtures on the universe can be selected across nodes: a tick on each tile or row, and a **Select** row (All, one button per model,
 None). The bar above the list does what the RDM tab's does, to every selected fixture whichever node it is on: **ID ON** /
 **ID OFF**, **PERSONALITY…** and **SETTING…** (one model only), **READDRESS…** (in patch order across the universe, from a
 start address, each the new mode's footprint after the last or every N channels; the preview warns about unselected

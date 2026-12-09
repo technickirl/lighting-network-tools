@@ -10,6 +10,9 @@
 // since the node's own RDM universe is only reliable once RDM is on. Another maker's
 // node gives only its Art-Net port-address, so its ports go under Art-Net.
 //
+// The fixtures show as tiles (or a table), as on a node's RDM tab: tap a tile to
+// identify, double-tap for the fixture page, tap an address for the keypad.
+//
 // Turning RDM on resets a port's frame counters, and the node's search of the line
 // can make older fixtures flicker. The page remembers the ports it turned on (for
 // this browser tab) and Turn back off switches off those, and only those.
@@ -251,14 +254,14 @@ function ruValueText(s) {
   if (s.kind === 'choice' && s.choices) return s.choices[s.value - s.min] || String(s.value);
   return `${s.value}${s.unit ? ' ' + s.unit : ''}${s.text ? ` (${s.text})` : ''}`;
 }
-function ruValueInput(s) {
-  if (s.kind === 'bool') return `<select id="ru-b-val"><option value="1" ${s.value === 1 ? 'selected' : ''}>On</option><option value="0" ${s.value === 0 ? 'selected' : ''}>Off</option></select>`;
-  if (s.kind === 'choice') return `<select id="ru-b-val">${(s.choices || []).map((c, i) => `<option value="${s.min + i}" ${s.value === s.min + i ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
-  if (s.kind === 'text') return `<input id="ru-b-val" type="text" maxlength="${s.maxLen || 32}" value="${esc(s.text || '')}">`;
-  return `<input id="ru-b-val" type="number" min="${s.min}" max="${s.max}" value="${s.value ?? s.default ?? s.min}" title="${s.min}-${s.max}">`;
+function ruValueInput(s, id = 'ru-b-val') {
+  if (s.kind === 'bool') return `<select id="${id}"><option value="1" ${s.value === 1 ? 'selected' : ''}>On</option><option value="0" ${s.value === 0 ? 'selected' : ''}>Off</option></select>`;
+  if (s.kind === 'choice') return `<select id="${id}">${(s.choices || []).map((c, i) => `<option value="${s.min + i}" ${s.value === s.min + i ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+  if (s.kind === 'text') return `<input id="${id}" type="text" maxlength="${s.maxLen || 32}" value="${esc(s.text || '')}">`;
+  return `<input id="${id}" type="number" min="${s.min}" max="${s.max}" value="${s.value ?? s.default ?? s.min}" title="${s.min}-${s.max}">`;
 }
-function ruReadValue(s) {
-  const el = $('ru-b-val'), raw = el ? el.value : '';
+function ruReadValue(s, id = 'ru-b-val') {
+  const el = $(id), raw = el ? el.value : '';
   if (s.kind === 'text') return { value: raw };
   const v = Number(raw);
   if (raw === '' || !Number.isInteger(v) || v < s.min || v > s.max) return { error: `${s.name} takes ${s.min}-${s.max}` };
@@ -513,15 +516,71 @@ async function ruRediscover(items) {
   renderRdmUni(true);
 }
 
-function ruFixtureTable(list) {
-  if (!list.length) return '';
+// ── Tiles, the fixture page and the keypad ──────────────────────────────────
+// The same as a node's RDM tab, over every fixture on the universe: a tap on a
+// tile identifies the fixture (a tap on another moves it there), a double tap
+// opens its page beside the tiles, and a tap on its address opens the keypad.
+
+let ruView = load('rdmUni.view', 'tiles') === 'table' ? 'table' : 'tiles';
+let ruPickFx = '';         // the fixture a tap picked: it identifies
+let ruPanel = null;        // { key, details, error, loading, confirm, confirmParam, keepAddr, edit }
+let ruTyping = null;       // { key, value, fresh, order, sending, error }: the keypad
+let ruFollow = false;      // Follow ID: the keypad's fixture and every ticked one identify
+let ruStep = load('rdmUni.step', '');
+const ruOwned = new Map(); // fixture key → its URL, for every identify this page turned on
+const ruFxBusy = {};       // fixture key → what is being sent to it
+
+function ruList() { const u = ruPicked(); return u ? ruFixtures(u) : []; }
+function ruFind(key) { return ruList().find(x => x.key === key); }
+function ruNote(t) { ruEls.note.textContent = '› ' + t; }
+function ruWhere(x) { return `${x.n.name} · ${x.p.name && x.n.art ? x.p.name : 'port ' + x.p.port}`; }
+function ruEnd(f) { return f.start != null && f.footprint ? f.start + f.footprint - 1 : null; }
+// Other fixtures on the universe whose channels start…start+footprint-1 would share.
+function ruHits(list, x, start, footprint) {
+  const last = start + footprint - 1;
+  return list.filter(o => o.key !== x.key && o.f.uid !== x.f.uid && o.f.start != null && o.f.footprint && start <= o.f.start + o.f.footprint - 1 && o.f.start <= last);
+}
+function ruHitText(hits) { return hits.map(o => `${o.f.label || o.f.model || o.f.uid} (${o.f.start}–${o.f.start + o.f.footprint - 1}, ${ruWhere(o)})`).join(', '); }
+
+function ruTileAddr(x) {
+  const f = x.f, end = ruEnd(f), t = ruTyping;
+  const id = f.identify ? ' <span class="ru-id" title="Identifying">ID</span>' : '';
+  if (t && t.key === x.key) {
+    return `<div class="ru-tile-addr typing"><span class="ru-typing-val">${esc(t.value === '' ? '—' : t.value)}</span>${f.footprint ? `<span class="rng">${f.footprint} ch</span>` : ''}${id}</div>
+      <div class="ru-tile-hint">${t.sending ? 'Sending…' : 'Entering on the keypad'}</div>`;
+  }
+  const tap = f.error ? '' : ` class="ru-addr-tap" data-ru-addr="${esc(x.key)}" title="Set a new address with the keypad"`;
+  return `<div class="ru-tile-addr"><span${tap}>${f.start != null ? f.start : '—'}${end > f.start ? `<span class="rng">–${end}</span>` : ''}</span>${id}</div>`;
+}
+
+function ruTiles(list) {
   const busy = ruBusy();
-  return `<div class="fx-port ru-fx"><table class="fx-table cards"><thead><tr><th></th><th>Addr</th><th>Ch</th><th>Personality</th><th>Manufacturer</th><th>Model</th><th>Label</th><th>Node · port</th></tr></thead><tbody>` +
-    list.map(({ f, n, p, why, key }) => {
-      const end = f.start != null && f.footprint ? f.start + f.footprint - 1 : null;
+  return `<div class="ru-tiles">${list.map(x => {
+    const { f, why, key } = x, st = ruFxStatus[key], on = ruSel.has(key);
+    const cls = ['ru-tile', f.error ? 'err' : why.length ? 'clash' : '', on ? 'sel' : '', ruPanel && ruPanel.key === key ? 'open' : '', ruPickFx === key ? 'picked' : ''].filter(Boolean).join(' ');
+    const pers = f.personalityName || (f.personality ? `Personality ${f.personality}` : '');
+    return `<div class="${cls}" data-ru-tile="${esc(key)}" title="UID ${esc(f.uid)}${f.category ? ' · ' + esc(f.category) : ''} · tap to identify, double-tap for the fixture page">
+      <button type="button" class="ru-check" data-ru-check="${esc(key)}" aria-pressed="${on}" ${f.error ? 'disabled title="This fixture did not answer"' : busy ? `disabled title="${esc(busy)}"` : `title="${on ? 'Unselect' : 'Select'} for a batch action"`}>${on ? '☑' : '☐'}</button>
+      ${ruTileAddr(x)}
+      <div class="ru-tile-model">${esc(f.model || f.uid)}</div>
+      <div class="ru-tile-sub">${esc(pers)}${f.footprint ? ` · ${f.footprint} ch` : ''}</div>
+      <div class="ru-tile-sub">${esc(f.label) || '&nbsp;'}</div>
+      <div class="ru-tile-where">${esc(ruWhere(x))}</div>
+      ${why.length ? `<div class="ru-tile-why">${esc(why.join('. '))}</div>` : ''}
+      ${st ? `<div class="ru-st ru-st-${st.state}">${st.state === 'busy' ? '<span class="spin">' + esc(st.text) + '</span>' : esc(st.text)}</div>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function ruFixtureTable(list) {
+  const busy = ruBusy();
+  return `<div class="fx-port ru-fx"><table class="fx-table cards"><thead><tr><th></th><th>Addr</th><th>Ch</th><th>Personality</th><th>Manufacturer</th><th>Model</th><th>Label</th><th>Node · port</th><th></th></tr></thead><tbody>` +
+    list.map(x => {
+      const { f, why, key } = x, end = ruEnd(f);
       const pers = f.personality ? (f.personalityName ? `${esc(f.personalityName)} <span class="muted">${f.personality}/${f.personalities}</span>` : `${f.personality} of ${f.personalities}`) : '—';
       const cls = f.error ? 'fx-err' : why.length ? 'fx-clash' : '';
       const st = ruFxStatus[key];
+      const dis = f.error ? 'disabled title="This fixture did not answer"' : ruFxBusy[key] ? `disabled title="${esc(ruFxBusy[key])}"` : '';
       const tick = `<input type="checkbox" data-ru-fx="${esc(key)}" ${ruSel.has(key) ? 'checked' : ''} ${f.error ? 'disabled title="This fixture did not answer"' : busy ? `disabled title="${esc(busy)}"` : 'title="Select for the actions above"'}>`;
       return `<tr class="${cls}${why.length ? ' fx-has-why' : ''}${ruSel.has(key) ? ' ru-picked' : ''}" title="UID ${esc(f.uid)}">
         <td class="ru-tick">${tick}</td>
@@ -529,10 +588,463 @@ function ruFixtureTable(list) {
         <td class="fx-num" data-l="Ch">${f.error && !f.footprint ? '—' : f.footprint}</td><td class="fx-pers">${pers}</td>
         <td class="fx-maker">${esc(f.manufacturer) || '—'}</td><td class="fx-model">${esc(f.model) || '—'}</td>
         <td data-l="Label">${esc(f.label) || (f.error ? esc(f.uid) : '—')}${st ? `<div class="ru-st ru-st-${st.state}">${st.state === 'busy' ? '<span class="spin">' + esc(st.text) + '</span>' : esc(st.text)}</div>` : ''}</td>
-        <td data-l="Node">${esc(n.name)} · ${esc(p.name && n.art ? p.name : 'port ' + p.port)}</td></tr>` +
-        (why.length ? `<tr class="${cls} fx-why-row"><td></td><td colspan="7" class="fx-why">${esc(why.join('. '))}</td></tr>` : '');
+        <td data-l="Node">${esc(ruWhere(x))}</td>
+        <td class="ru-row-act"><button class="btn btn-small${f.identify ? ' btn-warn' : ''}" data-ru-act="row-id" data-key="${esc(key)}" ${dis || `title="${f.identify ? 'Stop identifying' : 'Make the fixture identify itself (it flashes or moves)'}"`}>${f.identify ? 'ID ON' : 'ID'}</button>
+          <button class="btn btn-small" data-ru-act="row-open" data-key="${esc(key)}" ${f.error ? dis : `title="${ruPanel && ruPanel.key === key ? 'Close' : 'Open'} the fixture page: address, label, personality, settings, sensors"`}>${ruPanel && ruPanel.key === key ? 'CLOSE' : 'OPEN'}</button></td></tr>` +
+        (why.length ? `<tr class="${cls} fx-why-row"><td></td><td colspan="8" class="fx-why">${esc(why.join('. '))}</td></tr>` : '');
     }).join('') + '</tbody></table></div>';
 }
+
+// The row above the fixtures: tiles or table, Follow ID, and identify off for all.
+function ruViewRow(list) {
+  if (!list.length) return '';
+  const busy = ruBusy(), bz = busy ? `disabled title="${esc(busy)}"` : '';
+  const v = (k, label) => `<button type="button" class="sel-chip${ruView === k ? ' on' : ''}" data-ru-act="view" data-view="${k}" title="Show the fixtures as ${k === 'tiles' ? 'tiles' : 'a table'}">${label}</button>`;
+  return `<span class="ru-view">${v('tiles', 'TILES')}${v('table', 'TABLE')}
+    <button type="button" class="sel-chip${ruFollow ? ' on' : ''}" data-ru-act="follow" title="${ruFollow ? 'Stop Follow ID: fixtures it turned on stop identifying' : 'Identify whatever is picked: the address being typed on the keypad, and every ticked fixture'}">${ruFollow ? '◉' : '○'} FOLLOW ID</button>
+    <button type="button" class="sel-chip" data-ru-act="id-off-all" ${bz || `title="Turn identify off on all ${list.length} fixtures on this universe, whatever turned it on, and stop Follow ID"`}>ID OFF</button></span>`;
+}
+
+// ── Tile taps and identify ──────────────────────────────────────────────────
+
+let ruLastTap = null;
+function ruTileTap(key) {
+  const now = Date.now();
+  const dbl = ruLastTap && ruLastTap.key === key && now - ruLastTap.t < 400;
+  const panelWas = dbl ? ruLastTap.panelWas : ruPanel && ruPanel.key;
+  ruLastTap = dbl ? null : { key, t: now, panelWas };
+  // With the keypad open, a tap on another tile moves the keypad there.
+  if (ruTyping) { ruTypeStart(key); return; }
+  const x = ruFind(key);
+  if (!x || x.f.error) return;
+  if (dbl) {
+    ruPickFx = key;
+    if (panelWas === key) ruPanel = null;
+    else if (!ruPanel || ruPanel.key !== key) { ruOpenPanel(key); return; }
+    renderRdmUni(true);
+    return;
+  }
+  const on = ruPickFx !== key;
+  ruPickFx = on ? key : '';
+  // An open fixture page follows the pick, so only one fixture identifies.
+  if (on && ruPanel && ruPanel.key !== key) ruOpenPanel(key); else renderRdmUni(true);
+}
+
+// What should identify now: the picked tile's fixture, or under Follow ID the
+// keypad's instead (never both), and under Follow ID every ticked one.
+function ruIdWanted() {
+  const s = new Set();
+  if (ruTyping) { if (ruFollow) s.add(ruTyping.key); }
+  else if (ruPickFx) s.add(ruPickFx);
+  if (ruFollow) for (const k of ruSel) s.add(k);
+  return s;
+}
+
+let ruIdRunning = false, ruIdAgain = false;
+const ruIdFails = {};      // fixture key → failed offs in a row
+async function ruIdSync() {
+  if (ruIdRunning) { ruIdAgain = true; return; }
+  if (ruRun || ruReading || (ruBatch && ruBatch.running)) return;   // it runs again from the render when that ends
+  ruIdRunning = true;
+  try {
+    do {
+      ruIdAgain = false;
+      const want = ruIdWanted();
+      for (const x of ruList()) {
+        if (x.f.error) continue;
+        let on = null;
+        if (want.has(x.key) && !x.f.identify) on = true;
+        // One this page turned on always gets an explicit off: the identify shown can be stale.
+        else if (!want.has(x.key) && ruOwned.has(x.key)) on = false;
+        if (on === null) continue;
+        if (on) ruOwned.set(x.key, ruFxUrl(x));   // before sending: if the reply is lost it may still be on
+        try {
+          const d = await ruCall(ruFxUrl(x), 'POST', { identify: on });
+          if (d.fixture) { if (d.dryRun) d.fixture.identify = on; ruReplace(x, d.fixture); }   // not sent: carry on as if it had been, so this settles
+          if (!on) ruOwned.delete(x.key);
+          delete ruIdFails[x.key];
+        } catch (e) {
+          const name = x.f.label || x.f.model || x.f.uid;
+          if (on) {
+            ruOwned.delete(x.key);
+            if (ruPickFx === x.key) { ruPickFx = ''; ruNote(`${name}: identify failed: ${e.message}`); }
+            else { ruFollow = false; ruNote(`Follow ID stopped: ${name}: ${e.message}`); }
+          } else if ((ruIdFails[x.key] = (ruIdFails[x.key] || 0) + 1) >= 3) {
+            delete ruIdFails[x.key];
+            ruOwned.delete(x.key);
+            ruNote(`Could not turn identify off on ${name}: ${e.message}. Try ID OFF.`);
+          }
+        }
+        renderRdmUni();
+        if (ruIdAgain) break;
+      }
+    } while (ruIdAgain);
+  } finally { ruIdRunning = false; }
+}
+
+// Turns off, without waiting, every identify this page turned on: when another
+// universe is picked or the page closes, so nothing is left identifying.
+function ruIdRelease() {
+  for (const url of ruOwned.values()) {
+    fetch(url, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identify: false }) }).catch(() => {});
+  }
+  ruOwned.clear();
+}
+window.addEventListener('pagehide', ruIdRelease);
+
+// Leaves the fixture being looked at: on another universe, or a new read of the ports.
+function ruDropFixtureState() {
+  ruIdRelease();
+  ruPickFx = ''; ruPanel = null; ruTyping = null; ruFollow = false;
+}
+
+function ruIdOffAll() {
+  const all = ruList().filter(x => !x.f.error);
+  if (!all.length || ruBusy()) return;
+  ruFollow = false; ruPickFx = ''; ruOwned.clear(); ruBatch = null;
+  ruBatchEach('Identify off', async x => {
+    const d = await ruCall(ruFxUrl(x), 'POST', { identify: false });
+    if (d.dryRun && d.fixture) d.fixture.identify = false;
+    return d;
+  }, all);
+}
+
+// ruSend sends one edit to a fixture and puts it, as read back, into the list.
+async function ruSend(x, body) {
+  ruFxBusy[x.key] = 'Sending…';
+  renderRdmUni(true);
+  let sent = '';
+  try {
+    const d = await ruCall(ruFxUrl(x), 'POST', body);
+    if (d.fixture) ruReplace(x, d.fixture);
+    const what = Object.keys(body).map(k => k === 'identify' ? `identify ${body.identify ? 'on' : 'off'}` : k === 'start' ? `address ${body.start}` : `${k} ${body[k]}`).join(', ');
+    ruNote(d.dryRun ? `DRY RUN: ${what} not sent` : `${(d.fixture && d.fixture.label) || x.f.label || x.f.uid}: ${what}`);
+    sent = 'ok';
+  } catch (e) {
+    ruNote(`${x.f.label || x.f.uid}: ${e.message}`);
+    ruSendError = e.message;
+  }
+  delete ruFxBusy[x.key];
+  renderRdmUni(true);
+  return sent === 'ok';
+}
+let ruSendError = '';
+
+// ── Fixture page (beside the tiles) ─────────────────────────────────────────
+
+async function ruOpenPanel(key) {
+  if (ruTyping) { ruTypeStart(key); return; }
+  if (ruPanel && ruPanel.key === key) return;
+  ruPanel = { key, details: null, error: null, confirm: null, confirmParam: null, edit: null };
+  renderRdmUni(true);
+  await ruLoadPanel();
+}
+
+async function ruLoadPanel() {
+  const p = ruPanel, x = p && ruFind(p.key);
+  if (!p || !x) return;
+  p.loading = true;
+  renderRdmUni(true);
+  try {
+    const d = await ruCall(ruFxUrl(x, '/details'));
+    if (ruPanel !== p) return;
+    p.details = d; p.error = null;
+    if (d.fixture) ruReplace(x, d.fixture);
+  } catch (e) {
+    if (ruPanel === p) p.error = e.message;
+  }
+  if (ruPanel === p) { p.loading = false; renderRdmUni(true); }
+}
+
+// What an edit would do: the channels it takes and what is wrong with it.
+function ruEditCheck(x, e, list) {
+  const pers = e.personalities;
+  const footprint = pers ? ((pers.find(o => o.number === e.personality) || {}).footprint ?? x.f.footprint) : x.f.footprint;
+  const start = Number(e.start), blank = e.start === '';
+  const bad = !blank && (!Number.isInteger(start) || start < 1 || start > 512);
+  let clash = '';
+  if (bad) clash = 'Address must be 1-512.';
+  else if (!blank && footprint) {
+    const last = start + footprint - 1, hits = ruHits(list, x, start, footprint);
+    clash = [hits.length ? `Would share channels with ${ruHitText(hits)}.` : '', last > 512 ? `Would run past channel 512 (to ${last}).` : ''].filter(Boolean).join(' ');
+  }
+  return { bad, clash, range: !blank && !bad && footprint ? `channels ${start}–${start + footprint - 1}` : '' };
+}
+
+function ruEditForm(x, list) {
+  const e = ruPanel.edit, c = ruEditCheck(x, e, list), pers = e.personalities;
+  const persSel = pers
+    ? `<select data-ru-in="e-pers">${pers.map(o => `<option value="${o.number}" ${o.number === e.personality ? 'selected' : ''}>${o.number}: ${esc(o.name || 'personality ' + o.number)} (${o.footprint} ch)</option>`).join('')}</select>`
+    : `<select disabled><option>${esc(e.persError || 'Reading personalities…')}</option></select>`;
+  return `<div class="ru-edit">
+      <label>ADDRESS <input type="number" inputmode="numeric" min="1" max="512" value="${esc(e.start)}" data-ru-in="e-start"></label>
+      <label>LABEL <input type="text" maxlength="32" value="${esc(e.label)}" data-ru-in="e-label"></label>
+      <label>PERSONALITY ${persSel}</label>
+      <span id="ru-e-range" class="ru-edit-range">${esc(c.range)}</span>
+      <span class="ru-edit-actions">
+        <button class="btn btn-primary btn-small" id="ru-e-save" data-ru-act="p-save" ${ruFxBusy[x.key] ? 'disabled title="Saving…"' : c.bad ? 'disabled title="The address must be 1-512"' : 'title="Send the changes to the fixture"'}>SAVE</button>
+        <button class="btn btn-small" data-ru-act="p-edit-cancel">CANCEL</button></span>
+      <div id="ru-e-warn" class="fx-bad ru-edit-warn">${esc(c.clash)}</div></div>`;
+}
+
+async function ruEditOpen() {
+  const p = ruPanel, x = p && ruFind(p.key);
+  if (!x) return;
+  const e = p.edit = { start: x.f.start ?? '', label: x.f.label || '', personality: x.f.personality, personalities: null };
+  renderRdmUni(true);
+  try { e.personalities = (await ruCall(ruFxUrl(x, '/personalities'))).personalities; }
+  catch (err) { e.persError = err.message; }
+  if (ruPanel === p && p.edit === e) renderRdmUni(true);
+}
+
+async function ruEditSave() {
+  const p = ruPanel, e = p && p.edit, x = p && ruFind(p.key);
+  if (!e || !x || ruEditCheck(x, e, ruList()).bad) return;
+  const body = {}, start = Number(e.start);
+  if (e.start !== '' && start !== x.f.start) body.start = start;
+  if (e.label !== (x.f.label || '')) body.label = e.label;
+  if (e.personalities && e.personality !== x.f.personality) body.personality = e.personality;
+  if (Object.keys(body).length && !(await ruSend(x, body))) return;
+  if (ruPanel === p && p.edit === e) { p.edit = null; renderRdmUni(true); }
+}
+
+function ruPanelHtml() {
+  const p = ruPanel;
+  if (!p) return '';
+  const list = ruList(), x = list.find(o => o.key === p.key);
+  if (!x) return '';
+  const f = x.f, d = p.details;
+  const head = `<div class="ru-side-head">
+      <div><div class="ru-side-title">${esc(f.model || f.uid)}</div>
+      <div class="ru-side-sub">${esc(f.manufacturer || '')}${f.software ? ' · fw ' + esc(f.software) : ''} · ${esc(ruWhere(x))} · ${esc(f.uid)}</div></div>
+      <button class="btn btn-small" data-ru-act="p-close" title="Close the fixture page">✕</button></div>`;
+  if (!d) return `<aside class="ru-side">${head}<div class="fx-note${p.error ? ' fx-warn' : ''}">${esc(p.error || 'Reading the fixture…')}</div>${p.error ? '<button class="btn btn-small" data-ru-act="p-reload">↻ TRY AGAIN</button>' : ''}</aside>`;
+  const busy = ruFxBusy[p.key] || (p.loading ? 'Reading…' : '') || ruBusy();
+  const dis = busy ? `disabled title="${esc(busy)}"` : '';
+  const end = ruEnd(f);
+  const row = (k, v, cls = '') => `<div class="ru-kv ${cls}"><span>${esc(k)}</span><span>${v}</span></div>`;
+
+  const basics = `<div class="ru-side-sec">PATCH
+      <button class="btn btn-small${f.identify ? ' btn-warn' : ''}" data-ru-act="p-id" ${dis}>${f.identify ? '◉ ID ON' : '○ ID'}</button>
+      <button class="btn btn-small" data-ru-act="p-edit" ${dis || (p.edit ? 'disabled title="Being edited below"' : 'title="Change address, label or personality"')}>✎ EDIT</button></div>
+    ${p.edit ? ruEditForm(x, list) : `
+    ${row('Address', f.start != null ? `${f.start}${end > f.start ? '–' + end : ''}` : '—')}
+    ${row('Personality', f.personality ? `${esc(f.personalityName || '')} <span class="muted">${f.personality}/${f.personalities}</span>` : '—')}
+    ${row('Label', esc(f.label) || '—')}`}
+    ${d.hours != null ? row('Hours', `${d.hours}${d.lampHours != null ? ` <span class="muted">· lamp ${d.lampHours}</span>` : ''}`) : ''}`;
+
+  const settings = (d.settings || []).length ? '<div class="ru-side-sec">SETTINGS</div>' + d.settings.map(s => {
+    const id = `ru-p-${s.pid}`;
+    if (s.error) return row(s.name, `<span class="muted">${esc(s.error)}</span>`);
+    if (s.readOnly) return row(s.name, esc(ruValueText(s)));
+    if (s.kind === 'bool') return row(s.name, `<button class="btn btn-small${s.value ? ' ru-bool-on' : ''}" data-ru-act="p-set" data-pid="${s.pid}" data-val="${s.value ? 0 : 1}" ${dis || `title="Turn ${esc(s.name)} ${s.value ? 'off' : 'on'}"`}>${s.value ? 'ON' : 'OFF'}</button>`);
+    if (s.kind === 'action') {
+      // A setting the fixture takes but cannot report: nothing says what it does
+      // (it could be a reset), so it asks first, in the page.
+      const ask = p.confirmParam && p.confirmParam.pid === s.pid ? p.confirmParam : null;
+      return row(s.name, `${ruValueInput(s, id)} <button class="btn btn-small btn-warn" data-ru-act="p-ask" data-pid="${s.pid}" ${dis || 'title="Send this to the fixture (asks first)"'}>SEND…</button>`, 'edit') +
+        (ask ? `<div class="ru-confirm"><span>Send ${esc(s.name)} = ${esc(String(ask.value))}? The fixture does not say what this does, and it cannot be read back. It may act at once (a reset, a restart, a mode change).</span>
+          <button class="btn btn-small btn-warn" data-ru-act="p-send" ${dis}>SEND</button>
+          <button class="btn btn-small" data-ru-act="p-ask-cancel">CANCEL</button></div>` : '');
+    }
+    return row(s.name, `<span class="muted">${esc(ruValueText(s))}</span> ${ruValueInput(s, id)} <button class="btn btn-small" data-ru-act="p-setfrom" data-pid="${s.pid}" ${dis}>SET</button>`, 'edit');
+  }).join('') : '';
+
+  const sensors = (d.sensors || []).length ? '<div class="ru-side-sec">SENSORS</div>' + d.sensors.map(sn => {
+    const out = sn.value != null && (sn.value < sn.normalMin || sn.value > sn.normalMax);
+    return row(sn.name, sn.value == null ? `<span class="muted">${esc(sn.error || '—')}</span>` : `${sn.value}${sn.unit ? ' ' + esc(sn.unit) : ''}`, out ? 'bad' : '');
+  }).join('') : '';
+
+  const c = p.confirm, keep = p.keepAddr !== false;
+  const actions = `<div class="ru-side-sec">FIXTURE</div><div class="ru-side-actions">
+      ${d.canRestart ? `<button class="btn btn-small btn-warn" data-ru-act="p-confirm" data-kind="restart" ${dis}>RESTART…</button>` : ''}
+      ${d.canFactoryReset ? `<button class="btn btn-small btn-danger" data-ru-act="p-confirm" data-kind="factory-reset" ${dis}>FACTORY RESET…</button>` : ''}
+      <button class="btn btn-small" data-ru-act="p-reload" ${dis}>↻ READ AGAIN</button></div>
+    ${c ? `<div class="ru-confirm">${c === 'factory-reset' ? (f.start != null ? `<button class="sel-chip${keep ? ' on' : ''}" data-ru-act="p-keep" title="${keep ? 'The address is read first and set back after the reset' : 'The address goes to the factory one too'}">${keep ? '☑' : '☐'} KEEP ADDRESS ${f.start}</button>` : '<button class="sel-chip" disabled title="This fixture has no DMX address">☐ KEEP ADDRESS</button>') : ''}<span>${c === 'restart' ? 'Restart the fixture: it goes dark and drops off the line for a moment.' : keep && f.start != null ? `Factory reset: personality, label and every setting go back to factory defaults, and the fixture may restart. Then the address goes back to ${f.start}.` : 'Factory reset: address, personality, label and every setting go back to factory defaults, and the fixture may restart.'}</span>
+      <button class="btn btn-small ${c === 'restart' ? 'btn-warn' : 'btn-danger'}" data-ru-act="p-do" ${dis}>${c === 'restart' ? 'RESTART' : 'FACTORY RESET'}</button>
+      <button class="btn btn-small" data-ru-act="p-confirm-cancel">CANCEL</button></div>` : ''}`;
+
+  return `<aside class="ru-side">${head}${basics}${settings}${sensors}${actions}</aside>`;
+}
+
+async function ruPanelSet(pid, value) {
+  const p = ruPanel, x = p && ruFind(p.key);
+  const s = x && p.details && p.details.settings.find(o => o.pid === pid);
+  if (!s || ruFxBusy[p.key]) return;
+  ruFxBusy[p.key] = 'Sending…';
+  renderRdmUni(true);
+  try {
+    const d = await ruCall(ruFxUrl(x, '/param'), 'POST', { pid, value });
+    if (ruPanel === p && d.setting) {
+      const i = p.details.settings.findIndex(o => o.pid === pid);
+      if (i >= 0) p.details.settings[i] = { ...d.setting, text: d.setting.text || (s.kind === 'number' ? '' : s.text) };
+    }
+    ruNote(d.dryRun ? `DRY RUN: ${s.name} not sent` : `${s.name}: ${ruValueText(d.setting)}`);
+  } catch (e) { ruNote(`${s.name}: ${e.message}`); }
+  delete ruFxBusy[p.key];
+  renderRdmUni(true);
+}
+
+function ruPanelValue(pid) {
+  const s = ruPanel.details.settings.find(o => o.pid === pid);
+  const v = s ? ruReadValue(s, `ru-p-${pid}`) : { error: 'That setting is gone' };
+  if (v.error) { ruNote(v.error); return null; }
+  return v;
+}
+
+async function ruPanelAction() {
+  const p = ruPanel, x = p && ruFind(p.key), action = p && p.confirm;
+  if (!x || !action || ruFxBusy[p.key]) return;
+  p.confirm = null;
+  ruFxBusy[p.key] = action === 'restart' ? 'Restarting…' : 'Factory reset…';
+  renderRdmUni(true);
+  try {
+    const keep = action === 'factory-reset' && p.keepAddr !== false && x.f.start != null;
+    const d = await ruCall(ruFxUrl(x, '/' + action), 'POST', keep ? { keepAddress: true } : {});
+    if (d.fixture) ruReplace(x, d.fixture);
+    ruNote(d.dryRun ? `DRY RUN: ${action} not sent${d.note ? ' (' + d.note + ')' : ''}` : `${(d.fixture && d.fixture.model) || x.f.uid}: ${action === 'restart' ? 'restarted' : 'factory reset'}${d.note ? ', ' + d.note : ''}, read back`);
+  } catch (e) { ruNote(e.message); }
+  delete ruFxBusy[p.key];
+  if (ruPanel === p) await ruLoadPanel(); else renderRdmUni(true);
+}
+
+// ── Keypad for addresses (no text field, so the iPad keyboard never opens) ──
+// Tap a tile's address: the keypad opens at the bottom of the screen. SEND & NEXT
+// sends it, reads it back and moves to the next fixture on the universe, in the
+// order they were in when this started, whichever node each is on.
+
+function ruTypeStart(key) {
+  const list = ruList(), x = list.find(o => o.key === key);
+  if (!x || x.f.error) return;
+  if (ruTyping && (ruTyping.sending || ruTyping.key === key)) return;
+  if (ruPanel && ruPanel.key !== key) ruPanel = null;   // one fixture at a time: the one on the keypad
+  ruPickFx = '';
+  ruTyping = { key, value: x.f.start != null ? String(x.f.start) : '', fresh: true, order: (ruTyping && ruTyping.order) || list.filter(o => !o.f.error).map(o => o.key) };
+  renderRdmUni(true);
+}
+function ruTypeMove(t, key, value) {
+  const x = ruFind(key);
+  ruTyping = { ...t, key, value: value !== '' && value != null ? String(value) : (x && x.f.start != null ? String(x.f.start) : ''), fresh: true, sending: false, error: '' };
+  renderRdmUni(true);
+}
+function ruStepValue() {
+  const n = Number(ruStep);
+  return ruStep !== '' && Number.isInteger(n) && n >= 1 && n <= 511 ? n : null;
+}
+function ruSetStep(v) {
+  ruStep = v === '' ? '' : String(Math.min(511, Math.max(1, v)));
+  save('rdmUni.step', ruStep);
+  renderRdmUni(true);
+}
+// Moves to the next fixture, suggesting `from` plus the step (or this fixture's
+// footprint), else the next one's own address.
+function ruTypeNext(t, from) {
+  const i = t.order.indexOf(t.key), next = t.order.slice(i + 1).find(k => ruFind(k));
+  if (!next) { ruTyping = null; ruNote('That was the last fixture on this universe.'); renderRdmUni(true); return; }
+  const cur = ruFind(t.key), nx = ruFind(next);
+  const step = ruStepValue() || (cur && cur.f.footprint) || null;
+  let s = from != null && step ? from + step : (nx.f.start != null ? nx.f.start : '');
+  if (s !== '' && (s < 1 || s > 512)) s = nx.f.start != null ? nx.f.start : '';
+  ruTypeMove(t, next, s);
+}
+async function ruTypeCommit(done) {
+  const t = ruTyping;
+  if (!t || t.sending) return;
+  const x = ruFind(t.key), v = Number(t.value);
+  if (!x) { ruTyping = null; renderRdmUni(true); return; }
+  if (t.value === '' || !Number.isInteger(v) || v < 1 || v > 512) { t.error = 'The address must be 1-512.'; renderRdmUni(true); return; }
+  if (v !== x.f.start) {
+    t.sending = true; t.error = '';
+    const ok = await ruSend(x, { start: v });
+    t.sending = false;
+    if (ruTyping !== t) return;
+    if (!ok) { t.fresh = true; t.error = `Not set: ${ruSendError}`; renderRdmUni(true); return; }   // stay on this one
+  }
+  if (done) { ruTyping = null; renderRdmUni(true); return; }
+  ruTypeNext(t, v);
+}
+function ruKey(k) {
+  const t = ruTyping;
+  if (!t) return;
+  if (k === 'close') { ruTyping = null; renderRdmUni(true); return; }
+  if (t.sending || ruBusy()) return;
+  const x = ruFind(t.key);
+  if (/^\d$/.test(k)) {
+    const v = t.fresh ? k : (t.value + k).replace(/^0+/, '');
+    if (v.length > 3) return;
+    t.value = v; t.fresh = false; t.error = '';
+  } else if (k === 'back') { t.value = t.fresh ? '' : t.value.slice(0, -1); t.fresh = false; t.error = ''; }
+  else if (k === 'clear') { t.value = ''; t.fresh = false; t.error = ''; }
+  else if (k === 'commit') { ruTypeCommit(false); return; }
+  else if (k === 'commit-done') { ruTypeCommit(true); return; }
+  else if (k === 'skip') { ruTypeNext(t, x ? x.f.start : null); return; }
+  else if (k === 'prev') { const i = t.order.indexOf(t.key), prev = t.order.slice(0, Math.max(i, 0)).reverse().find(o => ruFind(o)); if (prev) ruTypeMove(t, prev, ''); return; }
+  else if (k === 'step-' || k === 'step+') { ruSetStep(Math.max(1, (ruStepValue() || (x && x.f.footprint) || 0) + (k === 'step+' ? 1 : -1))); return; }
+  else if (k === 'step-ch') { ruSetStep(''); return; }
+  renderRdmUni(true);
+}
+
+function ruStepInfo(t, x, from, step) {
+  const fp = x.f.footprint || 0, use = step || fp;
+  if (!use) return '<div class="ru-kp-fp"></div>';   // kept, so the keypad keeps its height
+  const parts = [];
+  if (step && fp) parts.push(step > fp ? `Each takes ${step} ch: ${fp} used, ${step - fp} spare` : step === fp ? `Each takes ${step} ch, none spare` : `<span class="fx-bad">Overlaps: ${fp} ch in a ${step} ch step</span>`);
+  const nx = ruFind(t.order.slice(t.order.indexOf(t.key) + 1).find(k => ruFind(k)));
+  if (nx && from != null) {
+    const ns = from + use, ne = ns + (nx.f.footprint || 1) - 1;
+    parts.push(ns > 512 ? '<span class="fx-bad">Next would start past 512</span>' : `Next: ${ns}${nx.f.footprint > 1 ? '–' + ne : ''}${ne > 512 ? ' <span class="fx-bad">(past 512)</span>' : ''} · ${esc(ruWhere(nx))}`);
+  } else if (!nx) parts.push('Last fixture on this universe');
+  return `<div class="ru-kp-fp">${parts.map(s => `<div>${s}</div>`).join('')}</div>`;
+}
+
+function ruKeypadHtml() {
+  const t = ruTyping, list = ruList(), x = t && list.find(o => o.key === t.key);
+  if (!x) return '';
+  const f = x.f, v = Number(t.value);
+  const valid = t.value !== '' && Number.isInteger(v) && v >= 1 && v <= 512;
+  let warn = t.error || '';
+  if (!warn && t.value !== '' && !valid) warn = 'The address must be 1-512.';
+  else if (!warn && valid && f.footprint) {
+    const last = v + f.footprint - 1, hits = ruHits(list, x, v, f.footprint);
+    warn = [hits.length ? `Would share channels with ${ruHitText(hits)}.` : '', last > 512 ? `Would run past 512 (to ${last}).` : ''].filter(Boolean).join(' ');
+  }
+  const at = t.order.indexOf(t.key), busy = t.sending || !!ruBusy();
+  const dis = busy ? 'disabled' : '';
+  const step = ruStepValue();
+  const key = (label, k, cls = '', off = dis) => `<button type="button" class="ru-key ${cls}" data-ru-kp="${k}" ${off}>${label}</button>`;
+  return `<div class="ru-keypad" role="dialog" aria-label="Set the address">
+    <div class="ru-kp-info">
+      <div class="ru-kp-name">${esc(f.model || f.uid)} <span>${esc(f.label || '')}</span></div>
+      <div class="ru-kp-sub">${esc(ruWhere(x))} · fixture ${at + 1} of ${t.order.length} · now ${f.start != null ? f.start + (f.footprint ? '–' + (f.start + f.footprint - 1) : '') : '—'} · ${f.footprint || 0} ch${ruFollow ? ' · identifying' : ''}</div>
+      <div class="ru-kp-val${t.fresh ? ' fresh' : ''}">${esc(t.value === '' ? '—' : t.value)}<span>${valid && f.footprint ? `${v}–${v + f.footprint - 1}` : ''}</span></div>
+      <div class="ru-kp-warn" title="${esc(warn)}">${t.sending ? 'Sending…' : esc(warn)}</div>
+      <div class="ru-kp-step">Next = this + ${key('−', 'step-', 'sm')}<b>${step ? step : `its ${f.footprint || ''} ch`}</b>${key('+', 'step+', 'sm')}${key('CH', 'step-ch', 'sm' + (step ? '' : ' on'))}</div>
+      ${ruStepInfo(t, x, valid ? v : f.start, step)}
+    </div>
+    <div class="ru-kp-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => key(d, d)).join('')}${key('C', 'clear', 'fn')}${key('0', '0')}${key('⌫', 'back', 'fn')}</div>
+    <div class="ru-kp-act">
+      ${key(t.sending ? 'SENDING…' : 'SEND &amp; NEXT', 'commit', 'go wide')}
+      ${key('SEND &amp; DONE', 'commit-done', 'go2')}
+      ${key('SKIP ▶', 'skip')}
+      ${key('◀ BACK', 'prev', at > 0 ? '' : 'off')}
+      ${key('CLOSE', 'close', '', t.sending ? 'disabled' : '')}
+    </div></div>`;
+}
+
+const ruKpHost = document.createElement('div');
+ruEls.body.insertAdjacentElement('afterend', ruKpHost);
+let ruKpHtml = '';
+ruKpHost.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-ru-kp]');
+  if (b && !b.disabled) ruKey(b.dataset.ruKp);
+});
+// A real keyboard, when there is one.
+document.addEventListener('keydown', e => {
+  if (!ruTyping || ruEls.view.classList.contains('hidden') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement && document.activeElement.tagName) || '')) return;
+  const k = /^[0-9]$/.test(e.key) ? e.key : { Backspace: 'back', Enter: 'commit', Tab: 'skip', Escape: 'close' }[e.key];
+  if (k) { e.preventDefault(); ruKey(k); }
+});
 
 // ruSetBody redraws the page body, but not under a field being typed in (a page
 // state push redraws often), unless the redraw is the page's own (force).
@@ -589,19 +1101,28 @@ function renderRdmUni(force) {
   // A fixture no longer read is no longer selected.
   const present = new Set(list.map(x => x.key));
   for (const k of [...ruSel]) if (!present.has(k)) ruSel.delete(k);
+  if (ruPickFx && !present.has(ruPickFx)) ruPickFx = '';
+  if (ruPanel && !present.has(ruPanel.key)) ruPanel = null;
+  if (ruTyping && !present.has(ruTyping.key)) ruTyping = null;
   const problems = list.filter(x => x.why.length).length;
   ruSetBody(`<div class="btn-row">${btnOn}${btnRead}${btnDisc}${btnOff}</div>
     <div class="ru-wrap"><table class="scheme-table ru-ports"><thead><tr><th>Node</th><th>Port</th><th>Fed by</th><th>RDM</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>${skipNote}
-    <div class="fx-port-head ru-head">${esc(u.label)}: ${list.length} fixture${list.length === 1 ? '' : 's'}${problems ? ` · <span class="fx-bad">${problems} with a problem</span>` : ''}</div>
+    <div class="ru-layout${ruPanel ? ' with-side' : ''}"><div class="ru-main">
+    <div class="fx-port-head ru-head"><span>${esc(u.label)}: ${list.length} fixture${list.length === 1 ? '' : 's'}${problems ? ` · <span class="fx-bad">${problems} with a problem</span>` : ''}</span>${ruViewRow(list)}</div>
     ${ruSelectRow(list)}${ruBatchBar(list)}
-    ${ruFixtureTable(list) || `<div class="fx-note">${onPorts.length ? 'No fixtures read yet. Click Read fixtures.' : 'RDM is off on every port of this universe.'}</div>`}`, force);
+    ${list.length ? (ruView === 'tiles' ? ruTiles(list) : ruFixtureTable(list)) : `<div class="fx-note">${onPorts.length ? 'No fixtures read yet. Click Read fixtures.' : 'RDM is off on every port of this universe.'}</div>`}
+    </div>${ruPanelHtml()}</div>`, force);
+  const kp = ruKeypadHtml();
+  if (kp !== ruKpHtml) { ruKpHtml = kp; ruKpHost.innerHTML = kp; }
+  ruEls.view.classList.toggle('ru-has-keypad', !!kp);
+  if (ruFollow || ruOwned.size || ruPickFx) ruIdSync();
 }
 
 ruEls.read.addEventListener('click', ruReadPorts);
 ruEls.chips.addEventListener('click', ev => {
   const b = ev.target.closest('[data-ru-pick]');
   if (!b || b.disabled) return;
-  if (b.dataset.ruPick !== ruPick) { ruSel = new Set(); ruBatch = null; }
+  if (b.dataset.ruPick !== ruPick) { ruSel = new Set(); ruBatch = null; ruDropFixtureState(); }
   ruPick = b.dataset.ruPick; save('rdmUni.pick', ruPick);
   renderRdmUni(true);
 });
@@ -620,11 +1141,53 @@ ruEls.body.addEventListener('click', ev => {
     renderRdmUni(true);
     return;
   }
+  const chk = ev.target.closest('[data-ru-check]');
+  if (chk) {
+    if (chk.disabled) return;
+    const k = chk.dataset.ruCheck;
+    ruSel.has(k) ? ruSel.delete(k) : ruSel.add(k);
+    ruBatch = null;
+    renderRdmUni(true);
+    return;
+  }
+  const addr = ev.target.closest('[data-ru-addr]');
+  if (addr) { ruTypeStart(addr.dataset.ruAddr); return; }
   const b = ev.target.closest('[data-ru-act]');
-  if (!b || b.disabled) return;
+  if (!b) {
+    const tile = ev.target.closest('[data-ru-tile]');
+    if (tile) ruTileTap(tile.dataset.ruTile);
+    return;
+  }
+  if (b.disabled) return;
   const u = ruPicked();
   if (!u) return;
-  const act = b.dataset.ruAct;
+  const act = b.dataset.ruAct, p = ruPanel, px = p && ruFind(p.key);
+  if (act === 'view') { ruView = b.dataset.view; save('rdmUni.view', ruView); renderRdmUni(true); return; }
+  if (act === 'follow') { ruFollow = !ruFollow; renderRdmUni(true); return; }
+  if (act === 'id-off-all') { ruIdOffAll(); return; }
+  if (act === 'row-id') { const x = ruFind(b.dataset.key); if (x) ruSend(x, { identify: !x.f.identify }); return; }
+  if (act === 'row-open') { if (p && p.key === b.dataset.key) { ruPanel = null; renderRdmUni(true); } else ruOpenPanel(b.dataset.key); return; }
+  if (act.startsWith('p-')) {
+    if (!p) return;
+    const pid = +b.dataset.pid;
+    if (act === 'p-close') ruPanel = null;
+    else if (act === 'p-reload') { ruLoadPanel(); return; }
+    else if (act === 'p-id') { if (px) ruSend(px, { identify: !px.f.identify }); return; }
+    else if (act === 'p-edit') { ruEditOpen(); return; }
+    else if (act === 'p-save') { ruEditSave(); return; }
+    else if (act === 'p-edit-cancel') p.edit = null;
+    else if (act === 'p-set') { ruPanelSet(pid, +b.dataset.val); return; }
+    else if (act === 'p-setfrom') { const v = ruPanelValue(pid); if (v) ruPanelSet(pid, v.value); return; }
+    else if (act === 'p-ask') { const v = ruPanelValue(pid); if (!v) return; p.confirmParam = { pid, value: v.value }; }
+    else if (act === 'p-send') { const c = p.confirmParam; p.confirmParam = null; if (c) { ruPanelSet(c.pid, c.value); return; } }
+    else if (act === 'p-ask-cancel') p.confirmParam = null;
+    else if (act === 'p-confirm') p.confirm = b.dataset.kind;
+    else if (act === 'p-confirm-cancel') p.confirm = null;
+    else if (act === 'p-keep') p.keepAddr = p.keepAddr === false;
+    else if (act === 'p-do') { ruPanelAction(); return; }
+    renderRdmUni(true);
+    return;
+  }
   if (act === 'on') ruSetRDM(u.ports.filter(({ n, p }) => !p.rdm && !ruWhyNotOn(n, p)), true);
   else if (act === 'off') ruSetRDM(u.ports.filter(({ n, p }) => p.rdm && ruTurnedOn.has(ruKeyOf(n, p)) && !ruWhyNotOn(n, p)), false);
   else if (act === 'read') ruReadAll(u.ports.filter(({ p }) => p.rdm));
@@ -640,6 +1203,7 @@ ruEls.body.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset.ruFx) { t.checked ? ruSel.add(t.dataset.ruFx) : ruSel.delete(t.dataset.ruFx); ruBatch = null; renderRdmUni(true); return; }
   const k = t.dataset.ruIn;
+  if (k === 'e-pers' && ruPanel && ruPanel.edit) { ruPanel.edit.personality = +t.value; renderRdmUni(true); return; }
   if (!k || !ruBatch) return;
   if (k === 'pers') ruBatch.pers = +t.value;
   if (k === 'pid') { ruBatch.pid = +t.value; renderRdmUni(true); }
@@ -649,6 +1213,16 @@ ruEls.body.addEventListener('change', ev => {
 // redraw would replace the field under the cursor.
 ruEls.body.addEventListener('input', ev => {
   const k = ev.target.dataset.ruIn, b = ruBatch;
+  // The fixture page's edit form: the range, warning and Save follow the typing in place.
+  if ((k === 'e-start' || k === 'e-label') && ruPanel && ruPanel.edit) {
+    ruPanel.edit[k === 'e-start' ? 'start' : 'label'] = ev.target.value;
+    const x = ruFind(ruPanel.key), c = x && ruEditCheck(x, ruPanel.edit, ruList());
+    if (c && $('ru-e-warn')) {
+      $('ru-e-warn').textContent = c.clash; $('ru-e-range').textContent = c.range;
+      $('ru-e-save').disabled = c.bad; $('ru-e-save').title = c.bad ? 'The address must be 1-512' : 'Send the changes to the fixture';
+    }
+    return;
+  }
   if ((k !== 'start' && k !== 'gap') || !b || b.kind !== 'readdress') return;
   b[k] = ev.target.value === '' ? null : Number(ev.target.value);
   const u = ruPicked(), list = u ? ruFixtures(u) : [];
