@@ -44,7 +44,7 @@ function renderLan() {
   b.disabled = lanBusy;
   b.textContent = s.enabled ? 'Turn off' : 'Turn on';
   b.className = 'btn btn-small' + (s.enabled ? ' btn-danger' : '');
-  b.title = lanBusy ? 'Working…' : s.enabled ? 'Stop access from other devices and sign them all out' : 'Let an iPad or another computer on the network use this tool, with a PIN';
+  b.title = lanBusy ? 'Working…' : s.enabled ? 'Turn remote access off and sign every device out' : 'Let an iPad or another computer on the network use this tool, with a PIN';
   if (!s.enabled) {
     lanEls.body.innerHTML = `<div class="muted">Off. Turn on to use this tool from an iPad on the same network. It asks for a PIN, and turns off when the tool quits.</div>${lanSavedHtml(s)}`;
     lanWireSaved();
@@ -55,10 +55,10 @@ function renderLan() {
     pill = document.createElement('div');
     pill.id = 'lanPill';
     pill.className = 'pill lan';
-    pill.title = 'Other devices can use this tool with the PIN';
+    pill.title = 'An iPad or another computer can open this tool with the PIN. This is a setting: it does not mean one is connected (see Remote access in the right-hand column)';
     document.querySelector('header').insertBefore(pill, $('connPill'));
   }
-  pill.textContent = 'OTHER DEVICES ON';
+  pill.textContent = 'REMOTE ACCESS ON';
   const pin = s.pin ? `${s.pin.slice(0, 3)} ${s.pin.slice(3)}` : '';
   lanEls.body.innerHTML = `
     <div class="muted">Open on the iPad:</div>

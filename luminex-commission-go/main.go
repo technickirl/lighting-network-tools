@@ -7,7 +7,7 @@ package main
 //   DRY_RUN=1 ./LightingNetworkTools       log write requests instead of sending them
 //   --no-open                           don't launch the browser
 //   --port N                            listen on a specific port (default 3800)
-//   --no-lan                            start with access from other devices off
+//   --no-lan                            start with remote access (other devices, with a PIN) off
 //                                       (it is on at start by default; --lan is
 //                                       still accepted and changes nothing)
 //   --save-pin 123456                   save the PIN for other devices and exit
@@ -96,9 +96,9 @@ func lanAtStart(args []string) bool {
 func startLAN(lan *luminex.LANAccess, out io.Writer) {
 	st := lan.Enable()
 	if st.SavedPIN != "" {
-		fmt.Fprintln(out, "  Other devices: ON at start, with the saved PIN.")
+		fmt.Fprintln(out, "  Remote access: ON at start, with the saved PIN.")
 	} else {
-		fmt.Fprintf(out, "  Other devices: ON at start, PIN %s (random; set one with --save-pin).\n", st.PIN)
+		fmt.Fprintf(out, "  Remote access: ON at start, PIN %s (random; set one with --save-pin).\n", st.PIN)
 	}
 	for _, u := range st.URLs {
 		fmt.Fprintf(out, "  Open %s\n", u)
