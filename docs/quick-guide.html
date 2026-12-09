@@ -25,7 +25,7 @@
 </head>
 <body>
 <h1>Lighting Network Tools – Quick User Guide</h1>
-<p class="byline">8 December 2026 · version 2.3.2 · Nick Malbon and Alex Mead</p>
+<p class="byline">9 December 2026 · version 2.4.0 · Nick Malbon and Alex Mead</p>
 
 <section>
 <h2>What it does</h2>
@@ -70,6 +70,7 @@
 <li><p>Under <strong>Apply</strong>, tick what to send (addresses, device names, LED, web password off) and the devices to include. Every new device starts ticked.</p></li>
 <li><p><strong>Apply settings.</strong> Nodes move first, then switches; each change is confirmed when the device reappears in mDNS at the new address, then names and LED are sent and read back.</p></li>
 </ol>
+<p>Just before sending, the app checks the new address is free. If anything answers there, the row ends <em>already in use</em> and nothing is sent to that device: <strong>Scan</strong> and look again, or tick <strong>Ignore address clashes</strong>.</p>
 <p>Devices sharing one address (hire stock often arrives that way) are flagged in red; <strong>Fix duplicates</strong> moves each one to its planned address over IPv6 link-local, without touching anything else. GigaCore Gen1 has no IPv6, so connect those one at a time. <strong>Save numbering</strong> keeps the table in a file per rig.</p>
 </section>
 
@@ -133,7 +134,8 @@
 <li><p><strong>Click fixture names</strong> to select several. The one at the lowest address becomes the <strong>MASTER</strong>: its faders and buttons move all of them. <strong>Starting from</strong> … <strong>select every</strong> … picks along the patch (from 1 every 2 is the odd ones), and <strong>Remove selected</strong> takes the selected fixtures off the patch at once.</p></li>
 <li><p><strong>Channels</strong> is all 512 channels of any universe: click (or Shift-click a range) to select, then use the fader or <strong>0</strong> / <strong>50%</strong> / <strong>Full</strong>.</p></li>
 <li><p><strong>Profiles</strong> lists the fixture types. Nine plain ones are built in; <strong>New profile</strong> or <strong>Copy</strong> opens the editor, where each channel has a name, a type, a default level and a highlight level. Tick <strong>Fine</strong> on the channel after a coarse one to make the two a 16-bit pair: one fader on the tile, shown in percent. Pan and tilt default to 128, so a moving light starts centred. <strong>Export</strong> and <strong>Import</strong> move a profile between laptops as a file.</p></li>
-<li><p>If a console is sending the same universe, a banner names it and says who wins. <strong>Clear all levels</strong> puts everything back to zero (fixtures to their defaults).</p></li>
+<li><p>If a console is sending the same universe, a banner names it and says who wins. Unless its priority is higher than yours, <strong>Start output</strong> stays grey: tick <strong>Send over other sources</strong> to send anyway.</p></li>
+<li><p><strong>Clear all levels</strong> puts everything back to zero (fixtures to their defaults).</p></li>
 </ul>
 </section>
 
@@ -157,6 +159,7 @@
 <li><p><strong>Set a PIN</strong> saves one PIN on the laptop, so it stays the same from show to show. <strong>New PIN</strong> signs every device out; <strong>Turn off</strong> closes access.</p></li>
 </ol>
 <p>A signed-in device can do everything the laptop can, resets included, so keep the PIN to the crew running the job. Access listens on every network the laptop is on, Wi-Fi too: turn it off on a network you don't trust. RDM state is shared, so fixtures read on the laptop are already on the iPad.</p>
+<p><strong>Two copies of the app</strong> on one network (two laptops, or a laptop and the iPad app) each show a banner naming the other. While one runs an address, reset or settings job, the others lock the devices in it until it is done. RDM and sACN control are not covered, so work from one copy where you can.</p>
 <p>On a phone the page switches to a one-column layout with bigger buttons by itself. <strong>Page layout</strong> in the right-hand column picks Auto, Phone or Desktop for that device.</p>
 </section>
 
@@ -167,6 +170,7 @@
 <tr><td>A device is missing</td><td>It may share the laptop's address (red note), or mDNS is blocked: use <strong>Add by address</strong>.</td></tr>
 <tr><td>Address change ends <em>Not seen afterwards</em></td><td>The change may have worked but mDNS can't see the device; Scan again or check it at the new address.</td></tr>
 <tr><td>A row or a Configure button says <em>Another device answered</em></td><td>The device at that address is not the one listed. Nothing was sent: <strong>Scan</strong> and try again.</td></tr>
+<tr><td>A button says <em>Another copy … is running</em></td><td>A second copy has a job on that device: wait for it to finish (35 s if that copy was closed mid-job).</td></tr>
 <tr><td>RDM tab shows only overheard fixtures</td><td>Another program holds UDP 6454; close it and reopen the tab.</td></tr>
 <tr><td>Fixtures overlap after a factory reset</td><td>The reset kept the addresses but put each fixture back on its factory mode, which can have a different footprint: tick them and use <strong>READDRESS…</strong> to set the mode and respace them in one go.</td></tr>
 <tr><td>RDM finds fewer fixtures than are on the line</td><td>Fixtures were booting when RDM went on: <strong>Rediscover</strong>.</td></tr>
