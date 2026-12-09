@@ -26,6 +26,7 @@ type Options struct {
 	Version      string
 	Title        string // shown instead of the page's default title; empty keeps it
 	ConfigureURL string // where the node configure page is mounted; empty means this tool has none
+	Tablet       bool   // the page is shown inside a tablet app, which cannot open another copy's page from a link
 
 	// For tests: stand-ins for the network scan, the machine's adapters and the ArtPoll.
 	Scan         func(time.Duration) ([]luminex.Device, error)
@@ -85,6 +86,8 @@ type Snapshot struct {
 	Settings     *SettingsSnapshot   `json:"settings"`
 	OwnClashes   []OwnClash          `json:"ownClashes"` // devices on this computer's own address
 	Artnet       ArtnetScan          `json:"artnet"`
+	Peers        []luminex.Peer      `json:"peers"` // other copies of the tool on the network (luminex/peers.go)
+	Tablet       bool                `json:"tablet"`
 }
 
 func snapshot() []byte {
@@ -125,6 +128,7 @@ func snapshot() []byte {
 	if settings != nil {
 		s.Settings = settings.snapshot()
 	}
+	s.Peers, s.Tablet = luminex.Peers(), options.Tablet
 	b, _ := json.Marshal(s)
 	return b
 }
@@ -718,6 +722,7 @@ func Mount(mux *http.ServeMux, opts Options) {
 
 // Start begins pushing state to open pages and runs the first scan.
 func Start() {
+	luminex.OnPeersChange(notify)
 	go broadcaster()
 	go watchNetwork()
 	go doScan()

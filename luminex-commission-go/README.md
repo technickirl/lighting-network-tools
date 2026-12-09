@@ -253,6 +253,23 @@ does not zoom in on them). Nothing is left out. **Page layout** in the right-han
 Other devices) chooses **Auto**, **Phone** or **Desktop**; each browser remembers its own choice, so a
 tablet can be set to Phone, or a phone to the full layout.
 
+## Two copies on one network
+
+Two people can share one copy (the second joins through **Other devices** with the PIN): they then
+see the same list and the same job, and only one job runs at a time. Two separate copies, such as the
+desktop tool and the iPad app, know nothing of each other's jobs, and both can change the same device
+at once.
+
+So every copy says it is there and looks for the others, over mDNS as the service `_lnt-tools._tcp`.
+While another copy is on the network, a banner on every tab names its computer and version, with
+**Open that copy** when that copy has Other devices on (it asks for that copy's PIN). The banner goes
+within a second or two of the other copy quitting, or after 35 s if it just vanished. It is a warning
+only: nothing is blocked.
+
+A copy sends its computer's name, version, and (with Other devices on) its page's addresses and port.
+Checked between two desktop copies on one Mac and between a Mac and the iPad app in the simulator
+(9 Dec 2026); not yet on Windows, a Raspberry Pi or a real iPad.
+
 ## Raspberry Pi (headless, starts at boot)
 
 For a Pi 5 (or 4) on 64-bit Raspberry Pi OS with the desktop, [`pi/`](pi/README.md) has a script
