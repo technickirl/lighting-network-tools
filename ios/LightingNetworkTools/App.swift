@@ -41,6 +41,7 @@ final class Server: ObservableObject {
     @Published var failure: String?
     weak var webView: WKWebView?
     private let browser = BonjourBrowser()
+    private let peers = Peers()
     private var background: UIBackgroundTaskIdentifier = .invalid
     private var wasInBackground = false
 
@@ -57,6 +58,7 @@ final class Server: ObservableObject {
         }
         if let err { failure = err.localizedDescription; return }
         address = URL(string: s)
+        peers.start()
     }
 
     func phaseChanged(to now: ScenePhase) {
@@ -66,6 +68,7 @@ final class Server: ObservableObject {
             // its devices is not suspended by auto-lock.
             UIApplication.shared.isIdleTimerDisabled = true
             endBackgroundTask()
+            if address != nil { peers.start() } // does nothing if it is already running
             if wasInBackground {
                 wasInBackground = false
                 // The device list may be minutes old: scan again, as the page's Scan button does.
@@ -78,6 +81,7 @@ final class Server: ObservableObject {
             // just cut off, so end it cleanly, and ask for a little time so a device
             // request already on the wire can finish.
             LntmobileStopOutput()
+            peers.stop()
             background = UIApplication.shared.beginBackgroundTask(withName: "finish requests") { [weak self] in
                 self?.endBackgroundTask()
             }

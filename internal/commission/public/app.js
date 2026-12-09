@@ -21,7 +21,7 @@ window.addEventListener('unhandledrejection', e => reportPageError((e.reason && 
 
 const $ = id => { const el = document.getElementById(id); if (!el) throw new Error(`Missing element #${id}`); return el; };
 const els = {
-  version: $('version'), wordmark: $('wordmark'), toolTitle: $('toolTitle'), dryBadge: $('dryBadge'), connPill: $('connPill'), banner: $('banner'),
+  version: $('version'), wordmark: $('wordmark'), toolTitle: $('toolTitle'), dryBadge: $('dryBadge'), connPill: $('connPill'), banner: $('banner'), peersBanner: $('peersBanner'),
   schemeRows: $('schemeRows'), scanStatus: $('scanStatus'), deviceArea: $('deviceArea'), selectRow: $('selectRow'),
   ignoreClash: $('ignoreClash'), optIp: $('optIp'), renumberAll: $('renumberAll'), btnFixDup: $('btnFixDup'), numberingMethod: $('numberingMethod'), allOctetInput: $('allOctetInput'), methodNote: $('methodNote'), btnSaveNumbering: $('btnSaveNumbering'), btnLoadNumbering: $('btnLoadNumbering'), numberingFile: $('numberingFile'), btnScan: $('btnScan'), btnApply: $('btnApply'), btnReset: $('btnReset'), keepProfiles: $('keepProfiles'), keepIp: $('keepIp'),
   summary: $('summary'), logLine: $('logLine'), netInfo: $('netInfo'), historyList: $('historyList'), btnClearHistory: $('btnClearHistory'),
@@ -556,6 +556,7 @@ function render() {
   renderTopology();
   renderScheme();
   renderBanner();
+  renderPeers();
   renderDevices();
   renderArtnet();
   renderConfigureList();
@@ -581,6 +582,25 @@ function linkDownNote(n, lost) {
 function hostAddresses() { return state.interfaces.map(i => `<code>${esc(i.address)}/${i.prefix}</code>`).join(', ') || '<em>none</em>'; }
 function factoryNote(n, verb) {
   return `<strong>${n} device(s) ${verb} on 2.x.x.x/8.</strong> Add <code>2.0.0.250 / 255.0.0.0</code> to this computer's adapter, then Scan. Now: ${hostAddresses()}.`;
+}
+
+// Other copies of the tool on the network (luminex/peers.go). Two copies do not
+// see each other's jobs, so the banner stays for as long as another one is there.
+// Everything about a peer is text it sent: escaped, and its address is built by the server.
+function renderPeers() {
+  const b = els.peersBanner, peers = state.peers || [];
+  b.classList.toggle('hidden', !peers.length);
+  if (!peers.length) { b.innerHTML = ''; return; }
+  const rows = peers.map(p => {
+    const what = `<strong>${esc(p.name)}</strong>${p.kind === 'tablet' ? ' (tablet app)' : ''}${p.version ? ` <span class="muted">v${esc(p.version)}</span>` : ''}`;
+    let open;
+    if (!p.url) open = `<button class="btn btn-small" disabled title="${p.kind === 'tablet' ? 'A tablet app has no page to open from here' : 'Access from other devices is off on that copy'}">Open that copy</button>`;
+    else if (state.tablet) open = `<span class="muted">Its page: ${esc(p.url)}</span>`;
+    else open = `<a class="btn btn-small" href="${esc(p.url)}" target="_blank" rel="noopener" title="Open that copy's page (it asks for its PIN)">Open that copy</a>`;
+    return `<div class="peer-row">${what} ${open}</div>`;
+  }).join('');
+  b.innerHTML = `<strong>${peers.length === 1 ? 'Another copy of this tool is' : `${peers.length} other copies of this tool are`} running on this network.</strong> ` +
+    `Copies do not see each other's jobs: two can change the same device at once. Work from one copy.${rows}`;
 }
 
 function renderBanner() {

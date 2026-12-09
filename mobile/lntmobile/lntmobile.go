@@ -76,6 +76,43 @@ func parseBrowse(js string) ([]luminex.ExternalService, error) {
 	return out, nil
 }
 
+// Other copies of the tool on the network (luminex/peers.go). The desktop says it
+// is there and looks for the others on its own mDNS socket; here the app does both
+// through the system: it registers PeerInstance with PeerTxt as the service
+// PeerService, browses for that service, and hands every change of the result to
+// SetPeers.
+
+// PeerService is the Bonjour type every copy registers.
+func PeerService() string { return luminex.PeerService }
+
+func peerSelf(name string) luminex.PeerSelf {
+	return luminex.PeerSelf{Name: name, Version: version, Kind: "tablet"}
+}
+
+// PeerInstance is the name to register this copy under. name is the tablet's name.
+func PeerInstance(name string) string {
+	instance, _ := luminex.PeerRecord(peerSelf(name))
+	return instance
+}
+
+// PeerTxt is the TXT record to register, as a JSON object of strings.
+func PeerTxt(name string) string {
+	_, txt := luminex.PeerRecord(peerSelf(name))
+	b, _ := json.Marshal(txt)
+	return string(b)
+}
+
+// SetPeers takes what the app's browser lists for PeerService now, in the shape
+// Browse returns. The app's own registration may be in it; it is left out here.
+func SetPeers(js string) {
+	found, err := parseBrowse(js)
+	if err != nil {
+		luminex.Warnf("other copies: %v", err)
+		return
+	}
+	luminex.ReportPeers(found)
+}
+
 // Start serves the page on 127.0.0.1 and starts the first scan. port 0 picks a
 // free one. With dryRun true every write to a device is logged, not sent.
 // It returns the page's address; a second call returns the same address.
@@ -90,7 +127,7 @@ func Start(port int, dryRun bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	mux := app.NewMux(version, commission.Options{})
+	mux := app.NewMux(version, commission.Options{Tablet: true})
 	commission.Start()
 	addr := ln.Addr().String()
 	go serve(ln, addr, luminex.LocalOnly(mux))

@@ -53,6 +53,7 @@ targetTemplates:
         # the only mDNS iOS allows, and only through Apple's own API, not a raw socket.
         NSBonjourServices:
           - _luminex._tcp
+          - _lnt-tools._tcp # other copies of this tool (Peers.swift)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true # plain HTTP to 127.0.0.1 and to the devices
 targets:
