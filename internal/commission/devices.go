@@ -27,6 +27,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -259,6 +260,79 @@ func checkIdentity(d luminex.Device, probe *luminex.Response, auth *Auth) error 
 	}
 	luminex.Warnf("[%s] %s answered as serial %s: refusing to write there", d.ID, d.IP, serial)
 	return fmt.Errorf("%w at %s (serial %s, not %s). Nothing was sent. Scan again", errWrongDevice, d.IP, serial, d.Serial)
+}
+
+// dialTarget and whoAnswers are variables so tests can stand in for the network.
+var (
+	dialTarget = func(addr string, timeout time.Duration) error {
+		c, err := net.DialTimeout("tcp4", addr, timeout)
+		if err == nil {
+			c.Close()
+		}
+		return err
+	}
+	whoAnswers = serialAt
+)
+
+// SilentNetworkForTests makes every address look free to addressTaken, so a test in another package that runs an
+// address job never sends a connection to whatever really holds that address on this computer's network.
+func SilentNetworkForTests() {
+	dialTarget = func(string, time.Duration) error { return errors.New("no network in tests") }
+	whoAnswers = func(string) string { return "" }
+}
+
+// serialAt asks whatever is at ip for its serial, as a node (/api/deviceinfo) and as a Gen2 switch (/api/device)
+// would give it, without a password. "" when it is neither or will not say.
+func serialAt(ip string) string {
+	for _, path := range []string{"/api/deviceinfo", "/api/device"} {
+		r, err := deviceFetch("GET", base(ip)+path, "", "", nil, 2*time.Second)
+		if err != nil {
+			return ""
+		}
+		var got struct {
+			Serial string `json:"serial"`
+		}
+		if r.Status == 200 && json.Unmarshal([]byte(r.Text), &got) == nil && strings.TrimSpace(got.Serial) != "" {
+			return strings.TrimSpace(got.Serial)
+		}
+	}
+	return ""
+}
+
+// addressTaken asks the network, just before d is given target, whether something is already there, and returns
+// what the row should say if so. The page's clash check only knows the device list, which is as old as the last
+// scan: another copy of the tool, or somebody at a front panel, may have put a device on target since, and two
+// devices on one address cannot be told apart afterwards.
+//
+// One TCP connection to the device port is the test. A connection, or a refusal (a host with that port closed),
+// means a host holds the address; silence means it is free as far as can be told, as a host that drops the packet
+// looks the same. Only an address on one of this computer's own subnets is tried: anything else would go out
+// through the gateway to whoever has that address elsewhere. d itself answering there (another copy already moved
+// it) is not a clash.
+func addressTaken(d luminex.Device, target string, prefix int) string {
+	if target == "" || target == d.IP || !checkShared() || !reachability(target, prefix).Reachable {
+		return ""
+	}
+	host := strings.TrimPrefix(base(target), "http://")
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		host = net.JoinHostPort(host, "80")
+	}
+	err := dialTarget(host, 1500*time.Millisecond)
+	refused := err != nil && (errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(strings.ToLower(err.Error()), "refused"))
+	if err != nil && !refused {
+		return ""
+	}
+	who := "something that is not a node or a Gen2 switch"
+	if err == nil {
+		if serial := whoAnswers(target); serial != "" {
+			if d.Serial != "" && strings.EqualFold(serial, d.Serial) {
+				return ""
+			}
+			who = "serial " + serial
+		}
+	}
+	luminex.Warnf("[%s] %s is to get %s, but %s answers there already: refusing to send", d.ID, d.IP, target, who)
+	return fmt.Sprintf("%s is already in use (%s answers there). Nothing was sent. Scan again, or tick \"Ignore address clashes\".", target, who)
 }
 
 // noAnswerText is what a row says when findAuth fails.

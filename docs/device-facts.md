@@ -154,6 +154,14 @@ its node to the new address.
 - `/api/apply` checks addresses itself (27 Nov 2026), as the page does: two devices in one request on one address,
   an address a listed device holds (unless the page's "Ignore address clashes" is ticked, sent as `ignoreClash`),
   and the network or broadcast address of the mask being set are refused before anything is sent.
+  Those checks know only the device list, which is as old as the last scan. So each device's job also asks the
+  network just before its change (9 Dec 2026, `addressTaken`): one TCP connection to the new address on the device
+  port. An answer or a refusal means a host holds it, and the row fails with "already in use" and nothing sent,
+  naming the serial if a node or Gen2 switch answers; the device itself answering there is not a clash. It is for
+  an address another copy of the tool, or a front panel, used since the scan. Only an address on one of this
+  computer's subnets is tried, `ignoreClash` skips it, and so does `DEVICE_PORT`. A host that drops the connection
+  silently is not seen. In dry run on a network with real devices it refused an address held by a host that is not
+  in the list, and (by accident, from a test) one held by a real LumiNode, and let a free address through.
 - **LumiNode firmware v2.6.3** (a rig of LumiNode 4s and 12s, 27 Nov 2026; paths from a node's own `/api/doc`, reads only).
   It has no `/api/dmx/ports`: the node answers 404 with a JSON body, and before 2.1.2 the Configure page took that for
   "device unreachable" and went to ERROR three polls after opening a node. Now a 404 there means no live port state:

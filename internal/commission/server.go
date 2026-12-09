@@ -605,7 +605,7 @@ func handleApply(w http.ResponseWriter, r *http.Request) {
 	}
 	job := newJob("apply", items, notify, &state.scanLock)
 	job.seen = mergeSeen
-	job.Netmask, job.Gateway = body.Netmask, body.Gateway
+	job.Netmask, job.Gateway, job.IgnoreClash = body.Netmask, body.Gateway, body.IgnoreClash
 	startJob(w, job)
 }
 

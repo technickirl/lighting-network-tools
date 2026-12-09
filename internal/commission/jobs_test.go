@@ -468,3 +468,82 @@ func TestPasswordRetryLeavesACancelledJobFinished(t *testing.T) {
 		t.Error("a retry reopened a cancelled job, which nothing would ever finish")
 	}
 }
+
+// Tests never ask the real network whether an address is free: real devices may be on it. Unless a test says
+// otherwise (standInNetwork), every address is silent.
+func init() { SilentNetworkForTests() }
+
+// standInNetwork replaces the "is the new address free" check's view of the network: dial is what a connection to
+// the target gives, serial who answers there. It returns how many connections were tried.
+func standInNetwork(t *testing.T, reachable bool, dial error, serial string) *int {
+	t.Helper()
+	oldDial, oldWho, oldReach := dialTarget, whoAnswers, reachability
+	t.Cleanup(func() { dialTarget, whoAnswers, reachability = oldDial, oldWho, oldReach })
+	dials := 0
+	dialTarget = func(string, time.Duration) error { dials++; return dial }
+	whoAnswers = func(string) string { return serial }
+	reachability = func(string, int) luminex.Reach { return luminex.Reach{Reachable: reachable} }
+	return &dials
+}
+
+// Just before an address is given out, the network is asked whether something already holds it: the device list
+// is as old as the last scan, and another copy of the tool may have used the address since.
+func TestAddressTaken(t *testing.T) {
+	d := luminex.Device{ID: "LUM000000001", Serial: "LUM000000001", IP: "192.168.1.20", APIKind: "luminode"}
+	timeout := errors.New("i/o timeout")
+
+	standInNetwork(t, true, timeout, "")
+	if why := addressTaken(d, "192.168.1.30", 16); why != "" {
+		t.Errorf("a silent address counted as taken: %s", why)
+	}
+	standInNetwork(t, true, nil, "LUM000000002")
+	if why := addressTaken(d, "192.168.1.30", 16); !strings.Contains(why, "192.168.1.30 is already in use") || !strings.Contains(why, "LUM000000002") {
+		t.Errorf("another device on the target: %q", why)
+	}
+	standInNetwork(t, true, nil, "lum000000001") // another copy already moved it there
+	if why := addressTaken(d, "192.168.1.30", 16); why != "" {
+		t.Errorf("the device itself on the target counted as a clash: %s", why)
+	}
+	standInNetwork(t, true, errors.New("connect: connection refused"), "")
+	if why := addressTaken(d, "192.168.1.30", 16); !strings.Contains(why, "already in use") {
+		t.Errorf("a host that refuses the port holds the address: %q", why)
+	}
+	dials := standInNetwork(t, true, nil, "LUM000000002")
+	if why := addressTaken(d, d.IP, 16); why != "" || *dials != 0 {
+		t.Errorf("a mask-only change was checked: %q, %d connections", why, *dials)
+	}
+	// Not on one of this computer's subnets: a connection would go out through the gateway.
+	dials = standInNetwork(t, false, nil, "LUM000000002")
+	if why := addressTaken(d, "192.168.1.30", 16); why != "" || *dials != 0 {
+		t.Errorf("an address off our subnets was tried: %q, %d connections", why, *dials)
+	}
+}
+
+// A target that is in use stops that device's change before anything is sent, unless the operator ticked
+// "Ignore address clashes".
+func TestApplyStopsWhenTheTargetIsInUse(t *testing.T) {
+	run := func(ignore bool) (*JobSnapshot, []string) {
+		f := newWire(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+		standInNetwork(t, true, nil, "LUM000000002")
+		it := &Item{ID: "LUM546436890", TargetIP: "192.168.1.30",
+			Device: luminex.Device{ID: "LUM546436890", IP: "127.0.0.1", LinkRoute: f.addr(), APIKind: "gen2", Family: "gigacore"}}
+		j := newJob("apply", []*Item{it}, func() {}, &sync.Mutex{})
+		j.Netmask, j.Gateway, j.IgnoreClash = "255.255.0.0", "0.0.0.0", ignore
+		j.runOne(it, nil)
+		j.cancel()
+		var writes []string
+		for _, r := range f.requests() {
+			if r.Method != http.MethodGet {
+				writes = append(writes, r.Method+" "+r.Path)
+			}
+		}
+		return j.snapshot(), writes
+	}
+	s, writes := run(false)
+	if len(writes) != 0 || s.Items[0].Status != "failed" || !strings.Contains(s.Items[0].Detail, "already in use") {
+		t.Errorf("target in use: sent %v, item %+v", writes, s.Items[0])
+	}
+	if _, writes = run(true); len(writes) != 1 {
+		t.Errorf("with Ignore address clashes: sent %v, want the one change", writes)
+	}
+}
