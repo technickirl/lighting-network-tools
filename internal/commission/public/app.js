@@ -81,24 +81,57 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 
 // ─── Server connection ──────────────────────────────────────────────────────
 let pageVersion = null; // the app's version when this page loaded
+// The link is one EventSource. A browser's own retry cannot be relied on (Safari in the iPad app gives up, or
+// waits on a dead connection, when the network changes under it), so the page runs it: any error closes the link
+// and opens a new one a second later, and a link that has gone quiet (the app sends "hb" every 5 s) is replaced.
+// A drop that mends within 3 s never shows; every drop goes to the tool's log once the link is back.
+const LINK_QUIET_MS = 12000, LINK_GRACE_MS = 3000;
+let es = null, linkHeard = 0, linkDownAt = 0, linkDownWhy = '', linkOfflineTimer = null, linkNotes = 0;
 function connect() {
-  const es = new EventSource('/api/events');
-  es.addEventListener('state', ev => {
+  if (es) es.close();
+  const me = es = new EventSource('/api/events');
+  linkHeard = Date.now();
+  const heard = () => { if (es === me) linkHeard = Date.now(); };
+  me.addEventListener('hb', heard);
+  me.addEventListener('state', ev => {
+    heard();
     state = JSON.parse(ev.data);
     // The app restarted as another release: reload, so the page runs its code.
     if (pageVersion && state.version && state.version !== pageVersion) { location.reload(); return; }
     pageVersion = pageVersion || state.version;
     render();
   });
-  es.onopen = () => setConn('AGENT OK', 'ok');
-  es.onerror = () => {
-    setConn('AGENT OFFLINE — is the terminal window still open?', 'err');
-    // The browser retries by itself only while it calls the link "connecting". After some
-    // failures it gives up for good (Safari, when the network changes under it: the iPad
-    // app then said OFFLINE until it was restarted), so start again ourselves.
-    if (es.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
+  me.onopen = () => { if (es === me) { heard(); linkUp(); } };
+  me.onerror = () => {
+    if (es !== me) return;
+    linkDown('the link closed');
+    me.close();
+    setTimeout(() => { if (es === me) connect(); }, 1000);
   };
 }
+function linkDown(why) {
+  if (linkDownAt) return;
+  linkDownAt = Date.now(); linkDownWhy = why;
+  linkOfflineTimer = setTimeout(() => setConn(state && state.tablet ? 'AGENT OFFLINE — reconnecting…' : 'AGENT OFFLINE — is the terminal window still open?', 'err'), LINK_GRACE_MS);
+}
+function linkUp() {
+  clearTimeout(linkOfflineTimer);
+  setConn('AGENT OK', 'ok');
+  if (!linkDownAt) return;
+  const secs = ((Date.now() - linkDownAt) / 1000).toFixed(1);
+  linkDownAt = 0;
+  if (++linkNotes > 40) return;
+  try { fetch('/api/client-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: true, message: `link to the app was down for ${secs} s (${linkDownWhy})`, agent: navigator.userAgent }) }).catch(() => {}); } catch {}
+}
+setInterval(() => {
+  if (!es || Date.now() - linkHeard < LINK_QUIET_MS) return;
+  linkDown('nothing heard for ' + Math.round((Date.now() - linkHeard) / 1000) + ' s');
+  connect();
+}, 2000);
+// Back on screen or back on a network: do not wait out the second.
+function linkRetryNow() { if (linkDownAt && !document.hidden) connect(); }
+document.addEventListener('visibilitychange', linkRetryNow);
+window.addEventListener('online', linkRetryNow);
 function setConn(t, c) { els.connPill.textContent = t; els.connPill.className = 'pill ' + c; }
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });

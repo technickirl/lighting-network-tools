@@ -15,7 +15,8 @@
 //
 // Turning RDM on resets a port's frame counters, and the node's search of the line
 // can make older fixtures flicker. The page remembers the ports it turned on (for
-// this browser tab) and Turn back off switches off those, and only those.
+// this browser tab) and Turn back off switches off those, and only those. RDM off
+// for all switches off every port on the universe that has it on, whoever turned it on.
 
 const ruEls = {
   view: $('rdmUniView'), status: $('rdmUniStatus'), read: $('btnRdmUniRead'), chips: $('rdmUniChips'),
@@ -1089,6 +1090,8 @@ function renderRdmUni(force) {
   const btnRead = `<button class="btn" data-ru-act="read" ${bz || (onPorts.length ? 'title="Ask every fixture on the ports with RDM on (changes nothing)"' : 'disabled title="RDM is off on every port"')}>⟳ Read fixtures</button>`;
   const btnDisc = `<button class="btn" data-ru-act="rediscover" ${bz || (onPorts.length ? `title="Search the ${onPorts.length} line(s) with RDM on again, for fixtures that were missed (still powering up), then read"` : 'disabled title="RDM is off on every port"')}>Rediscover all</button>`;
   const btnOff = `<button class="btn" data-ru-act="off" ${bz || (mine.length ? `title="Turn RDM off on the ${mine.length} port(s) this page turned on"` : 'disabled title="This page has turned RDM on for none of these ports"')}>Turn back off (${mine.length})</button>`;
+  const allOff = onPorts.filter(({ n, p }) => !ruWhyNotOn(n, p));
+  const btnAllOff = `<button class="btn" data-ru-act="off-all" ${bz || (allOff.length ? `title="Turn RDM off on all ${allOff.length} port(s) outputting ${esc(u.label)} that have it on, whoever turned it on. Each port's frame counters reset."` : `disabled title="${onPorts.length ? 'The ports with RDM on cannot be switched from this page' : 'RDM is off on every port'}"`)}>RDM off for all (${allOff.length})</button>`;
 
   const rows = u.ports.map(({ n, p }) => {
     const s = ruSlot(n, p), why = !p.rdm ? ruWhyNotOn(n, p) : '';
@@ -1105,7 +1108,7 @@ function renderRdmUni(force) {
   if (ruPanel && !present.has(ruPanel.key)) ruPanel = null;
   if (ruTyping && !present.has(ruTyping.key)) ruTyping = null;
   const problems = list.filter(x => x.why.length).length;
-  ruSetBody(`<div class="btn-row">${btnOn}${btnRead}${btnDisc}${btnOff}</div>
+  ruSetBody(`<div class="btn-row">${btnOn}${btnRead}${btnDisc}${btnOff}${btnAllOff}</div>
     <div class="ru-wrap"><table class="scheme-table ru-ports"><thead><tr><th>Node</th><th>Port</th><th>Fed by</th><th>RDM</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>${skipNote}
     <div class="ru-layout${ruPanel ? ' with-side' : ''}"><div class="ru-main">
     <div class="fx-port-head ru-head"><span>${esc(u.label)}: ${list.length} fixture${list.length === 1 ? '' : 's'}${problems ? ` · <span class="fx-bad">${problems} with a problem</span>` : ''}</span>${ruViewRow(list)}</div>
@@ -1190,6 +1193,7 @@ ruEls.body.addEventListener('click', ev => {
   }
   if (act === 'on') ruSetRDM(u.ports.filter(({ n, p }) => !p.rdm && !ruWhyNotOn(n, p)), true);
   else if (act === 'off') ruSetRDM(u.ports.filter(({ n, p }) => p.rdm && ruTurnedOn.has(ruKeyOf(n, p)) && !ruWhyNotOn(n, p)), false);
+  else if (act === 'off-all') ruSetRDM(u.ports.filter(({ n, p }) => p.rdm && !ruWhyNotOn(n, p)), false);
   else if (act === 'read') ruReadAll(u.ports.filter(({ p }) => p.rdm));
   else if (act === 'rediscover') ruRediscover(u.ports.filter(({ p }) => p.rdm));
   else if (act === 'b-id') ruBatchIdentify(b.dataset.on === '1');
