@@ -321,6 +321,7 @@ func handleClientLog(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Message string `json:"message"`
 		Agent   string `json:"agent"`
+		Note    bool   `json:"note"` // not a fault: the page's link to the app came back after a drop
 	}
 	if err := readJSON(r, &body); err != nil || strings.TrimSpace(body.Message) == "" {
 		writeJSON(w, 400, map[string]string{"error": "No message."})
@@ -342,7 +343,11 @@ func handleClientLog(w http.ResponseWriter, r *http.Request) {
 			}
 			return s
 		}
-		luminex.Warnf("page error from %s: %s [%s]", r.RemoteAddr, oneLine(body.Message, 400), oneLine(body.Agent, 160))
+		if body.Note {
+			luminex.Logf("page at %s: %s [%s]", r.RemoteAddr, oneLine(body.Message, 400), oneLine(body.Agent, 160))
+		} else {
+			luminex.Warnf("page error from %s: %s [%s]", r.RemoteAddr, oneLine(body.Message, 400), oneLine(body.Agent, 160))
+		}
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -384,7 +389,8 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 	}()
 	fmt.Fprintf(w, "event: state\ndata: %s\n\n", snapshot())
 	fl.Flush()
-	hb := time.NewTicker(15 * time.Second)
+	// A named event, not a comment: the page counts on hearing one, and opens a new link when it has not.
+	hb := time.NewTicker(5 * time.Second)
 	defer hb.Stop()
 	for {
 		select {
@@ -394,7 +400,7 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "event: state\ndata: %s\n\n", data)
 			fl.Flush()
 		case <-hb.C:
-			fmt.Fprint(w, ": hb\n\n")
+			fmt.Fprint(w, "event: hb\ndata: 1\n\n")
 			fl.Flush()
 		}
 	}

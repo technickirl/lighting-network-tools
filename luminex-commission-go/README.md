@@ -73,6 +73,7 @@ each node's search to settle as the RDM tab does, and reads the fixtures. It fir
 page say why: each port's frame counters reset and the search can make older fixtures flicker. The fixtures on the universe
 are one list by address, across every node and port, with channel overlaps, a run past 512 and a UID found on two ports in
 red. **Turn back off** switches off only the ports this page turned on (remembered per browser tab, so a reload keeps it);
+**RDM off for all** switches off every port on the universe that has RDM on, whoever turned it on;
 leaving the page leaves RDM as it is. The server's guards apply as on the RDM tab: no switch on a node a job has, nor on
 another maker's node (read only, if RDM is already on there). **Rediscover all** has every port on the universe with RDM
 on search its line again (for fixtures still powering up when RDM went on), waits for each list to change and settle (or
