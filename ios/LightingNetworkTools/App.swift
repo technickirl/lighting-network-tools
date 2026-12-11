@@ -36,10 +36,12 @@ struct CommissionApp: App {
     }
 }
 
-final class Server: ObservableObject {
+final class Server: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     @Published var address: URL?
     @Published var failure: String?
     weak var webView: WKWebView?
+    private var lastReload = Date.distantPast
+    private var pageIsStuck = false
     private let browser = BonjourBrowser()
     private let peers = Peers()
     private var background: UIBackgroundTaskIdentifier = .invalid
@@ -90,6 +92,55 @@ final class Server: ObservableObject {
         }
     }
 
+    // The page speaks to the app here without the network: {log: "..."} is a line
+    // for the log, {stuck: seconds} says nothing it sends reaches the server, and
+    // {up: true} that its link is back.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any] else { return }
+        if let line = body["log"] as? String { LntmobileLog(line) }
+        if body["up"] != nil { pageIsStuck = false } // the link came back by itself
+        if let seconds = body["stuck"] as? Int { pageStuck(for: seconds) }
+    }
+
+    // The page has had nothing from the server for a while. Ask the server from
+    // here, so the log says whether it still answers, and if it does load the page
+    // again: that gives the web view new connections, as restarting the app did.
+    private func pageStuck(for seconds: Int) {
+        guard let address, Date().timeIntervalSince(lastReload) > 15 else { return }
+        lastReload = Date()
+        pageIsStuck = true
+        guard let probe = URL(string: "http://127.0.0.1:\(address.port ?? 3800)/api/state") else { return }
+        var request = URLRequest(url: probe)
+        request.timeoutInterval = 3
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] _, response, error in
+            if let error {
+                LntmobileLog("no link for \(seconds) s, and the app's own request to its server failed: \(error.localizedDescription)")
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            DispatchQueue.main.async {
+                guard let self, self.pageIsStuck else { return }
+                self.pageIsStuck = false
+                LntmobileLog("no link for \(seconds) s, but the server answers the app (HTTP \(status)): loading the page again")
+                self.webView?.load(URLRequest(url: address))
+            }
+        }.resume()
+    }
+
+    // iOS can end the web view's own process (memory); the page is then blank until loaded again.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        LntmobileLog("the web view's process ended: loading the page again")
+        if let address { webView.load(URLRequest(url: address)) }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        LntmobileLog("the page did not load: \(error.localizedDescription): trying again")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            if let address = self?.address { webView.load(URLRequest(url: address)) }
+        }
+    }
+
     private func endBackgroundTask() {
         if background != .invalid {
             UIApplication.shared.endBackgroundTask(background)
@@ -103,7 +154,10 @@ struct WebView: UIViewRepresentable {
     let server: Server
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(server, name: "lnt")
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = server
         if #available(iOS 16.4, *) { view.isInspectable = true } // Safari > Develop
         view.load(URLRequest(url: url))
         server.webView = view

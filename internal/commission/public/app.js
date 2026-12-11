@@ -85,26 +85,37 @@ let pageVersion = null; // the app's version when this page loaded
 // waits on a dead connection, when the network changes under it), so the page runs it: any error closes the link
 // and opens a new one a second later, and a link that has gone quiet (the app sends "hb" every 5 s) is replaced.
 // A drop that mends within 3 s never shows; every drop goes to the tool's log once the link is back.
-const LINK_QUIET_MS = 12000, LINK_GRACE_MS = 3000;
-let es = null, linkHeard = 0, linkDownAt = 0, linkDownWhy = '', linkOfflineTimer = null, linkNotes = 0;
+// While the link is down the page asks for the state once a second instead (GET /api/state), so it carries on
+// working if only the event link is at fault. In the iPad app the page can also speak to the app without the
+// network (a script message): every step goes to the log as it happens, and after 10 s with nothing getting
+// through the page asks the app to check its server and load the page again.
+const LINK_QUIET_MS = 12000, LINK_GRACE_MS = 3000, LINK_STUCK_MS = 10000;
+const nativeApp = (() => { try { return window.webkit.messageHandlers.lnt || null; } catch { return null; } })();
+let es = null, linkHeard = 0, linkDownAt = 0, linkDownWhy = '', linkNotes = 0;
+let linkTries = 0, linkPolledAt = 0, linkPolling = false, linkPollFails = 0, linkStuckAt = 0, linkLogged = 0;
+function linkLog(msg) {
+  if (!nativeApp || ++linkLogged > 300) return;
+  try { nativeApp.postMessage({ log: String(msg).slice(0, 300) }); } catch {}
+}
+function takeState(s) {
+  state = s;
+  // The app restarted as another release: reload, so the page runs its code.
+  if (pageVersion && state.version && state.version !== pageVersion) { location.reload(); return; }
+  pageVersion = pageVersion || state.version;
+  render();
+}
 function connect() {
   if (es) es.close();
   const me = es = new EventSource('/api/events');
   linkHeard = Date.now();
   const heard = () => { if (es === me) linkHeard = Date.now(); };
   me.addEventListener('hb', heard);
-  me.addEventListener('state', ev => {
-    heard();
-    state = JSON.parse(ev.data);
-    // The app restarted as another release: reload, so the page runs its code.
-    if (pageVersion && state.version && state.version !== pageVersion) { location.reload(); return; }
-    pageVersion = pageVersion || state.version;
-    render();
-  });
+  me.addEventListener('state', ev => { heard(); takeState(JSON.parse(ev.data)); });
   me.onopen = () => { if (es === me) { heard(); linkUp(); } };
   me.onerror = () => {
     if (es !== me) return;
     linkDown('the link closed');
+    if (++linkTries <= 20) linkLog(`link: try ${linkTries} failed`);
     me.close();
     setTimeout(() => { if (es === me) connect(); }, 1000);
   };
@@ -112,22 +123,59 @@ function connect() {
 function linkDown(why) {
   if (linkDownAt) return;
   linkDownAt = Date.now(); linkDownWhy = why;
-  linkOfflineTimer = setTimeout(() => setConn(state && state.tablet ? 'AGENT OFFLINE — reconnecting…' : 'AGENT OFFLINE — is the terminal window still open?', 'err'), LINK_GRACE_MS);
+  linkTries = 0; linkPolledAt = 0; linkPollFails = 0; linkStuckAt = 0;
+  linkLog('link down: ' + why + (document.hidden ? ' (page hidden)' : ''));
 }
 function linkUp() {
-  clearTimeout(linkOfflineTimer);
   setConn('AGENT OK', 'ok');
   if (!linkDownAt) return;
   const secs = ((Date.now() - linkDownAt) / 1000).toFixed(1);
+  const how = `${linkDownWhy}; ${linkTries} failed ${linkTries === 1 ? 'try' : 'tries'}${linkPolledAt ? ', state read by asking meanwhile' : ''}`;
   linkDownAt = 0;
-  if (++linkNotes > 40) return;
-  try { fetch('/api/client-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: true, message: `link to the app was down for ${secs} s (${linkDownWhy})`, agent: navigator.userAgent }) }).catch(() => {}); } catch {}
+  linkLog(`link back after ${secs} s (${how})`);
+  if (nativeApp) { try { nativeApp.postMessage({ up: true }); } catch {} }
+  if (nativeApp || ++linkNotes > 40) return;
+  try { fetch('/api/client-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: true, message: `link to the app was down for ${secs} s (${how})`, agent: navigator.userAgent }) }).catch(() => {}); } catch {}
+}
+// The state by a plain request, while the event link is down.
+async function linkPoll() {
+  if (linkPolling) return;
+  linkPolling = true;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 3000);
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store', signal: stop.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const s = await r.json();
+    if (!linkDownAt) return;
+    if (!linkPolledAt) linkLog('link: the event link is still down, but a plain request for the state works: using that');
+    linkPolledAt = Date.now(); linkPollFails = 0;
+    takeState(s);
+  } catch (e) {
+    if (linkDownAt && ++linkPollFails <= 10) linkLog('link: a plain request for the state failed too: ' + (e && e.name === 'AbortError' ? 'no answer in 3 s' : e));
+  } finally {
+    clearTimeout(timer);
+    linkPolling = false;
+  }
 }
 setInterval(() => {
-  if (!es || Date.now() - linkHeard < LINK_QUIET_MS) return;
-  linkDown('nothing heard for ' + Math.round((Date.now() - linkHeard) / 1000) + ' s');
-  connect();
-}, 2000);
+  if (!es) return;
+  const now = Date.now();
+  if (now - linkHeard >= LINK_QUIET_MS) {
+    linkDown('nothing heard for ' + Math.round((now - linkHeard) / 1000) + ' s');
+    if (++linkTries <= 20) linkLog(`link: try ${linkTries} got no answer`);
+    connect();
+  }
+  if (!linkDownAt || document.hidden) return;
+  linkPoll();
+  const down = now - linkDownAt, polled = linkPolledAt && now - linkPolledAt < 4000;
+  if (polled) setConn('AGENT OK', 'ok');
+  else if (down >= LINK_GRACE_MS) setConn(state && state.tablet ? 'AGENT OFFLINE — reconnecting…' : 'AGENT OFFLINE — is the terminal window still open?', 'err');
+  // Nothing gets through at all: the app can check its server and load the page again.
+  if (nativeApp && !polled && down >= LINK_STUCK_MS && now - (linkStuckAt || linkDownAt) >= LINK_STUCK_MS) {
+    linkStuckAt = now;
+    try { nativeApp.postMessage({ stuck: Math.round(down / 1000) }); } catch {}
+  }
+}, 1000);
 // Back on screen or back on a network: do not wait out the second.
 function linkRetryNow() { if (linkDownAt && !document.hidden) connect(); }
 document.addEventListener('visibilitychange', linkRetryNow);

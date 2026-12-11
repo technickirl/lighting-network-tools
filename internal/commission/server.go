@@ -382,10 +382,14 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 	clientsMu.Lock()
 	clients[ch] = struct{}{}
 	clientsMu.Unlock()
+	// Logged, so a page that says it cannot reach the app can be told from one whose requests never arrive.
+	opened := time.Now()
+	luminex.Logf("page link from %s opened", r.RemoteAddr)
 	defer func() {
 		clientsMu.Lock()
 		delete(clients, ch)
 		clientsMu.Unlock()
+		luminex.Logf("page link from %s closed after %s", r.RemoteAddr, time.Since(opened).Round(100*time.Millisecond))
 	}()
 	fmt.Fprintf(w, "event: state\ndata: %s\n\n", snapshot())
 	fl.Flush()
