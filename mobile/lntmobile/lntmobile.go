@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -151,6 +152,17 @@ func serve(ln net.Listener, addr string, h http.Handler) {
 			time.Sleep(time.Second)
 		}
 	}
+}
+
+// Log writes a line from the app or its page to the tool's log. The page sends
+// what happens to its link to the server this way, as a script message to the
+// app, because a request to the server is the thing that may not be working.
+func Log(msg string) {
+	msg = strings.Join(strings.Fields(msg), " ")
+	if len(msg) > 400 {
+		msg = msg[:400] + "…"
+	}
+	luminex.Logf("page: %s", msg)
 }
 
 // StopOutput sends sACN "stream terminated" for any universe being output. The

@@ -56,6 +56,7 @@ them to TestFlight on every tag (see TestFlight below).
 | Leaving the app | Jobs pause. The page says so while a job runs; sACN output is ended cleanly; coming back scans again | iPadOS suspends an app soon after it leaves the screen |
 | Screen lock | Off while the app is in front | So auto-lock does not pause a job |
 | Log | One file per launch in `Documents`, named for when the app started (`commission-2026-12-08-150113.log`); the newest 20 are kept. They show in the Files app under On My iPad > LNT (or LNT LIVE) | iOS discards stdout |
+| The page's link to the server | The page runs its own event link (`/api/events`) and, while that is down, asks for the state once a second (`/api/state`). It tells the app what happens to the link by script message, not over HTTP, so the log has it even when nothing gets through (`page: link down…`, `link back after…`). After 10 s with nothing getting through the app asks its own server, logs the answer, and loads the page again if the server answers. The server logs each link it opens and closes | On an iPad the AGENT pill went red after a Wi-Fi change and stayed red until the app was restarted (2.5.1, 11 Dec 2026); the log of that build could not say why. The load-again step has only run in the simulator |
 | Access from other devices | Off | The iPad is the screen |
 
 Proved on a real iPad (Nick, 3 Dec 2026, Wi-Fi, prototype build):
