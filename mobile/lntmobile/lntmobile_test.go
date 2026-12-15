@@ -33,7 +33,8 @@ func TestServeListensAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	go serve(ln, addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
+	l := &listener{addr: addr, ln: ln}
+	go l.serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
 	get := func() error {
 		c := http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 		r, err := c.Get("http://" + addr + "/")
@@ -54,4 +55,59 @@ func TestServeListensAgain(t *testing.T) {
 			t.Fatalf("not answering again after the listener closed: %v", err)
 		}
 	}
+}
+
+// deadListener is a socket iOS has taken from a suspended app: connections to
+// it are refused, but Accept goes on waiting and returns no error.
+type deadListener struct {
+	net.Listener
+	closed chan struct{}
+}
+
+func (d *deadListener) Accept() (net.Conn, error) {
+	<-d.closed
+	return nil, net.ErrClosed
+}
+
+func (d *deadListener) Close() error {
+	select {
+	case <-d.closed:
+	default:
+		close(d.closed)
+	}
+	return nil
+}
+
+// A socket that refuses connections while Accept still waits: the check must
+// notice, and the page must be answered again on the same address.
+func TestCheckReplacesADeadListener(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	l := &listener{addr: addr, ln: ln}
+	if !l.check() {
+		t.Fatal("a working listener was reported dead")
+	}
+	ln.Close()
+	l.ln = &deadListener{Listener: ln, closed: make(chan struct{})}
+	go l.serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
+	if l.check() {
+		t.Fatal("a dead listener was reported working")
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if l.check() {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("not listening again after the check")
+		}
+	}
+	c := http.Client{Timeout: time.Second}
+	r, err := c.Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
 }
