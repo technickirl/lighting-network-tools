@@ -193,6 +193,23 @@ its node to the new address.
 - GigaCore Gen2 LLDP, read off a real 16tf (v1.9.2) on 6 Nov 2026: `GET /api/lldp/neighbor` → JSON array
   `{port_number, chassis_id (upper-case MAC), sys_name, sys_description, remote_port, mgmt_address, source_address, ...}`, and it
   lists both switches and nodes. A LumiNode on v2.9.1 calls the neighbour's port `port_id`; on v2.8.1 it was `remote_port_id`.
+- GigaCore 20t (Gen2, firmware v1.7.2), from a capture and write log shared with Nick on 15 Dec 2026; none of it was sent
+  by this tool. Reads answered without auth, and `GET /api/device` and `GET /api/lldp/neighbor` had the same fields as the
+  16tf's (`hostname` was the serial). The capture's notes give the raw spec as `GET /api/doc.json`.
+  **`api_version` says nothing about what a switch supports**: this switch reported 1.5.0, as the 16tf on v1.9.2 does, but
+  its spec has 1263 operations to the 16tf's 1430. Missing on v1.7.2: Milan / AVDECC / MAAP, port breakout, HTTPS
+  certificates, SNMP communities, `system/stats`, and the groups' `igmp.drop_igmp` / `drop_mld`. Its one extra call is
+  `PUT /api/ip_settings/default` (an action with an empty object, undescribed and untried). Every Gen2 call this tool
+  makes is in both specs with the same schema. As it stood, group 1 (Management) had snooping and querier on and unknown
+  flooding off, RLinkX was on for the switch and every port, `security.enabled` was false and `config/mode` was `luminex`.
+  Port and trunk writes, tried on a port with no link and each put back afterwards (not checked across a power cycle):
+  `PUT /api/ports/port/{n}/member_of {"type":"group"|"trunk","id":N}` → 200, and a read showed the port moved at once,
+  with no save step. **`PUT /api/trunks/assign_ports {"id","ports":[...]}` answered 200 `{}` and changed nothing** in
+  `luminex` config mode, so move ports with `member_of`. `POST /api/trunks/trunk {"name","groups":[ids],
+  "untagged_group":id}` → 200 with the whole trunk list; the new trunk gets the next `trunk_id` and `predefined:false`
+  (trunk 1, ISL, is predefined and carries all 20 groups); `DELETE /api/trunks/trunk/{id}` → 200.
+  `PUT /api/ports/port/{n}/rlinkx/enabled` takes a bare JSON boolean → 200; `GET /api/rlinkx` gives `enabled` and a
+  `state` per port (`non-redundant` on every port there). The tool uses none of these port or trunk calls.
 - A device on the same address as this computer cannot be reached, because anything sent there stays on this computer. A
   GigaCore on the Mac's `en11` address was also missing from the scan on 6 Nov 2026, and appeared once the Mac moved. The page
   warns, including when only a neighbour reports the device.
