@@ -71,6 +71,8 @@ final class Server: NSObject, ObservableObject, WKScriptMessageHandler, WKNaviga
             UIApplication.shared.isIdleTimerDisabled = true
             endBackgroundTask()
             if address != nil { peers.start() } // does nothing if it is already running
+            // iOS may have taken the server's socket while the app was suspended.
+            if address != nil { DispatchQueue.global().async { _ = LntmobileCheckServer() } }
             if wasInBackground {
                 wasInBackground = false
                 // The device list may be minutes old: scan again, as the page's Scan button does.
@@ -116,6 +118,7 @@ final class Server: NSObject, ObservableObject, WKScriptMessageHandler, WKNaviga
         URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] _, response, error in
             if let error {
                 LntmobileLog("no link for \(seconds) s, and the app's own request to its server failed: \(error.localizedDescription)")
+                _ = LntmobileCheckServer() // opens the server's socket again if it is dead; the page then reconnects by itself
                 return
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

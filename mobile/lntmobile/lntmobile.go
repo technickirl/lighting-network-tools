@@ -131,27 +131,87 @@ func Start(port int, dryRun bool) (string, error) {
 	mux := app.NewMux(version, commission.Options{Tablet: true})
 	commission.Start()
 	addr := ln.Addr().String()
-	go serve(ln, addr, luminex.LocalOnly(mux))
+	current = &listener{addr: addr, ln: ln}
+	go current.serve(luminex.LocalOnly(mux))
+	go current.watch()
 	started = fmt.Sprintf("http://localhost:%d/", ln.Addr().(*net.TCPAddr).Port)
 	luminex.Logf("%s %s (tablet app) at %s, dry run %v", app.Title, version, started, dryRun)
 	return started, nil
 }
 
-// serve answers the page for as long as the app runs. iOS can take a suspended
-// app's sockets away; Serve then returns, and without a new listener on the same
-// address the page would stay offline until the app was restarted.
-func serve(ln net.Listener, addr string, h http.Handler) {
+// listener is the page's listening socket, replaced when it stops taking
+// connections.
+type listener struct {
+	addr string
+	mu   sync.Mutex
+	ln   net.Listener
+}
+
+var current *listener
+
+func (l *listener) get() net.Listener {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ln
+}
+
+// serve answers the page for as long as the app runs, on a new socket whenever
+// the one it has is closed.
+func (l *listener) serve(h http.Handler) {
 	for {
+		ln := l.get()
 		err := http.Serve(ln, h)
-		luminex.Errorf("server: %v: listening on %s again", err, addr)
+		luminex.Errorf("server: %v: listening on %s again", err, l.addr)
 		ln.Close()
 		for {
-			if ln, err = net.Listen("tcp", addr); err == nil {
+			if ln, err = net.Listen("tcp", l.addr); err == nil {
 				break
 			}
 			time.Sleep(time.Second)
 		}
+		l.mu.Lock()
+		l.ln = ln
+		l.mu.Unlock()
 	}
+}
+
+// check connects to the page's own address and, if nothing takes the connection,
+// closes the socket so serve opens a new one. iOS takes a suspended app's
+// sockets away without telling it: Accept goes on waiting on a socket that
+// refuses every connection (seen on an iPad after 90 minutes in the background,
+// 11 Dec 2026), so the page stayed offline until the app was restarted.
+// It reports whether the socket was working.
+func (l *listener) check() bool {
+	c, err := net.DialTimeout("tcp", l.addr, 2*time.Second)
+	if err == nil {
+		c.Close()
+		return true
+	}
+	luminex.Errorf("server: nothing is listening on %s (%v): closing the socket to open a new one", l.addr, err)
+	l.get().Close()
+	return false
+}
+
+// watch checks the socket every few seconds. A suspended app runs nothing, so
+// the first check after a suspension comes as the app wakes.
+func (l *listener) watch() {
+	for range time.Tick(3 * time.Second) {
+		l.check()
+	}
+}
+
+// CheckServer makes sure the page's server still takes connections, and opens
+// its socket again if not. The app calls it when it comes to the front and when
+// its page says nothing reaches the server; the server also checks by itself
+// every few seconds. It reports whether the server was working.
+func CheckServer() bool {
+	mu.Lock()
+	l := current
+	mu.Unlock()
+	if l == nil {
+		return false
+	}
+	return l.check()
 }
 
 // Log writes a line from the app or its page to the tool's log. The page sends
