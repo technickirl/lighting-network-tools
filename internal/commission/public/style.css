@@ -567,7 +567,7 @@ span.grp-cell { cursor: default; }
 .rl-sq { position: relative; width: 62px; height: 62px; margin: 3px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; background: var(--raised); border: 1px solid var(--border2); border-radius: 4px; font-family: var(--mono); cursor: grab; -webkit-user-select: none; user-select: none; touch-action: none; overflow: hidden; }
 .rl-grid .rl-sq { position: absolute; z-index: 1; background: rgba(29,29,32,.8); }   /* the route shows dimly through */
 .rl-sq b { font-size: 15px; color: var(--accent); line-height: 1.1; white-space: nowrap; }
-.rl-sq > span:not(.rl-n):not(.rl-id) { font-size: 9px; color: var(--muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-sq > span:not(.rl-n):not(.rl-id):not(.rl-u) { font-size: 9px; color: var(--muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-sq:hover { border-color: var(--muted); }
 .rl-sq.sel, .rl-grid .rl-sq.sel { border-color: var(--info); box-shadow: inset 0 0 0 1px var(--info); background: rgba(34,44,62,.8); }
 .rl-sq.open { border-color: var(--accent); }
@@ -583,10 +583,10 @@ span.grp-cell { cursor: default; }
 .rl-st { position: absolute; bottom: 1px; left: 0; right: 0; text-align: center; font: normal 8px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-st-ok { color: var(--ok); } .rl-st-err { color: var(--error); } .rl-st-busy { color: var(--accent); }
 .rl-route { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; }
-.rl-route polyline { fill: none; stroke: var(--ok); stroke-width: 3; stroke-linejoin: round; }
-.rl-route circle, .rl-route rect { fill: var(--ok); }
-.rl-route.plan polyline { stroke: var(--accent); stroke-dasharray: 6 4; }
-.rl-route.plan circle, .rl-route.plan rect { fill: var(--accent); }
+.rl-route polyline { fill: none; stroke-width: 3; stroke-linejoin: round; }
+.rl-route circle, .rl-route rect { stroke: none; }
+.rl-route.plan polyline { stroke-dasharray: 6 4; }
+.rl-u { position: absolute; bottom: 1px; right: 3px; font-size: 9px; font-weight: 700; }
 .rl-ghost { position: absolute; width: 62px; height: 62px; margin: 3px; box-sizing: border-box; border: 2px dashed var(--info); border-radius: 4px; pointer-events: none; z-index: 3; }
 .rl-ghost.bad { border-color: var(--error); }
 .rl-box { position: absolute; border: 1px solid var(--info); background: rgba(96,165,250,.12); pointer-events: none; z-index: 4; }

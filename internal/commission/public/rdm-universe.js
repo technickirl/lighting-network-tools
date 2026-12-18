@@ -190,7 +190,7 @@ function ruFixtures(u) {
   for (const { n, p } of u.ports) {
     const r = ruSlot(n, p).read;
     if (!p.rdm || !r || r.error) continue;
-    for (const f of r.fixtures) all.push({ f, n, p, key: ruFxKey(n, p, f.uid) });
+    for (const f of r.fixtures) all.push({ f, n, p, u, key: ruFxKey(n, p, f.uid) });
   }
   const seen = new Map();
   for (const x of all) { if (!seen.has(x.f.uid)) seen.set(x.f.uid, []); seen.get(x.f.uid).push(x); }
@@ -274,8 +274,11 @@ function ruReadValue(s, id = 'ru-b-val') {
 // last (or its own, keeping its mode), or every N channels. Unselected fixtures on
 // the universe that the new patch would overlap are a warning, not a stop.
 function ruReaddressPlan(list, b) {
+  // Fixtures of several universes (the layout view, ALL UNIVERSES): each universe is numbered on
+  // its own from the start address, in the same order.
+  const uniAt = new Map(ruUniverses().map((u, i) => [u.key, i]));
   let sel = ruSelected(list).filter(x => !x.f.error && x.f.start != null)
-    .sort((x, y) => x.f.start - y.f.start || x.f.uid.localeCompare(y.f.uid));
+    .sort((x, y) => uniAt.get(x.u.key) - uniAt.get(y.u.key) || x.f.start - y.f.start || x.f.uid.localeCompare(y.f.uid));
   // The order they are numbered in: as patched now, as selected, or from where they sit on the layout.
   const order = b.order || 'patch';
   let unplaced = 0;
@@ -283,21 +286,23 @@ function ruReaddressPlan(list, b) {
   else if (rlIsLayoutOrder(order)) ({ sorted: sel, unplaced } = rlSort(sel, order, b.corner));
   const mode = b.mode && b.options ? b.options.find(o => o.number === b.mode) : null;
   const rows = [];
-  let at = b.start, block = '';
+  let block = '';
+  const next = new Map(), ends = new Map();   // per universe
   for (const x of sel) {
-    const footprint = mode ? mode.footprint : x.f.footprint;
+    const footprint = mode ? mode.footprint : x.f.footprint, at = next.has(x.u.key) ? next.get(x.u.key) : b.start;
     rows.push({ x, start: at, footprint, personality: mode ? mode.number : 0 });
     if (b.gap && b.gap < footprint && !block) block = `Spacing ${b.gap} is less than the ${footprint} channels each one takes`;
-    at += b.gap || footprint;
+    next.set(x.u.key, at + (b.gap || footprint));
+    ends.set(x.u.key, at + Math.max(footprint, 1) - 1);
   }
-  const last = rows[rows.length - 1], end = last ? last.start + Math.max(last.footprint, 1) - 1 : 0;
+  const end = Math.max(0, ...ends.values());
   if (!Number.isInteger(b.start) || b.start < 1 || b.start > 512) block = 'Start at an address from 1 to 512';
   else if (b.gap != null && (!Number.isInteger(b.gap) || b.gap < 1 || b.gap > 512)) block = 'Spacing takes 1 to 512 channels';
   else if (end > 512) block = `The last one would end at ${end}, past channel 512`;
   if (unplaced) block = `${unplaced} of the selected ${unplaced === 1 ? 'is' : 'are'} not on the layout: place ${unplaced === 1 ? 'it' : 'them'}, or pick another order`;
   const others = list.filter(o => !ruSel.has(o.key) && o.f.start != null && o.f.footprint);
-  const hits = others.filter(o => rows.some(r => r.footprint && r.start <= o.f.start + o.f.footprint - 1 && o.f.start <= r.start + r.footprint - 1));
-  return { rows, end, block, hits, skipped: ruSelected(list).length - rows.length - unplaced };
+  const hits = others.filter(o => rows.some(r => r.x.u.key === o.u.key && r.footprint && r.start <= o.f.start + o.f.footprint - 1 && o.f.start <= r.start + r.footprint - 1));
+  return { rows, end, block, hits, unis: ends.size, skipped: ruSelected(list).length - rows.length - unplaced };
 }
 function ruReaddressPreview(list, b) {
   const p = ruReaddressPlan(list, b);
@@ -305,7 +310,7 @@ function ruReaddressPreview(list, b) {
   const warn = [p.block,
     p.hits.length ? `Would share channels with ${p.hits.map(o => `${o.f.label || o.f.model || o.f.uid} (${o.f.start}–${o.f.start + o.f.footprint - 1}, ${o.n.name} port ${o.p.port})`).join(', ')}, not selected.` : '',
     p.skipped ? `${p.skipped} without an address left as they are.` : ''].filter(Boolean).join(' ');
-  return `<span>${p.rows.length} ${esc({ patch: 'in patch order', selected: 'as selected' }[b.order || 'patch'] || rlOrderLabel(b.order).replace('Layout: ', 'by layout, ') + ' ' + (RL_CORNERS.find(c => c[0] === (b.corner || 'tl')) || RL_CORNERS[0])[1])}, ${p.rows[0].start}–${p.end}: ${p.rows.map(r => `${r.x.f.start}→${r.start}`).join(' · ')}</span>${warn ? ` <span class="fx-warn">${esc(warn)}</span>` : ''}`;
+  return `<span>${p.rows.length} ${esc({ patch: 'in patch order', selected: 'as selected' }[b.order || 'patch'] || rlOrderLabel(b.order).replace('Layout: ', 'by layout, ') + ' ' + (RL_CORNERS.find(c => c[0] === (b.corner || 'tl')) || RL_CORNERS[0])[1])}, ${p.unis > 1 ? `${p.unis} universes each from ${p.rows[0].start}: ${ruUniverses().filter(u => p.rows.some(r => r.x.u.key === u.key)).map(u => `${esc(u.label)}: ${p.rows.filter(r => r.x.u.key === u.key).map(r => `${r.x.f.start}→${r.start}`).join(' · ')}`).join(' | ')}` : `${p.rows[0].start}–${p.end}: ${p.rows.map(r => `${r.x.f.start}→${r.start}`).join(' · ')}`}</span>${warn ? ` <span class="fx-warn">${esc(warn)}</span>` : ''}`;
 }
 function ruReaddressGo(plan, dis) {
   return `<button id="ru-ra-go" class="btn btn-primary btn-small" data-ru-act="b-run" ${dis || (plan.block || !plan.rows.length ? `disabled title="${esc(plan.block || 'Nothing to readdress')}"` : `title="Set the new patch on ${plan.rows.length} fixture${plan.rows.length === 1 ? '' : 's'}"`)}>READDRESS ${plan.rows.length}</button>`;
@@ -364,7 +369,7 @@ function ruBatchBar(list) {
 }
 
 async function ruBatchOpen(kind) {
-  const u = ruPicked(), list = u ? ruFixtures(u) : [], sel = ruSelected(list);
+  const u = ruPicked(), list = ruList(), sel = ruSelected(list);
   if (!sel.length || ruBusy()) return;
   ruBatch = { kind };
   const b = ruBatch, first = sel[0];
@@ -409,7 +414,7 @@ function ruReplace(x, fixture) {
 async function ruBatchEach(label, fn, only) {
   const u = ruPicked();
   if (!u || ruRun || ruReading || (ruBatch && ruBatch.running)) return;
-  const items = only || ruSelected(ruFixtures(u)).filter(x => !x.f.error);
+  const items = only || ruSelected(ruList()).filter(x => !x.f.error);
   if (!items.length) return;
   if (!ruBatch) ruBatch = {};
   const mine = ruBatch;
@@ -451,7 +456,7 @@ function ruBatchIdentify(on) {
 function ruBatchRun() {
   const b = ruBatch, u = ruPicked();
   if (!b || !u || b.running) return;
-  const list = ruFixtures(u);
+  const list = ruList();
   if (b.kind === 'personality') {
     const v = b.pers;
     ruBatchEach(`Personality ${v}`, x => ruCall(ruFxUrl(x), 'POST', { personality: v }));
@@ -541,7 +546,14 @@ let ruStep = load('rdmUni.step', '');
 const ruOwned = new Map(); // fixture key → its URL, for every identify this page turned on
 const ruFxBusy = {};       // fixture key → what is being sent to it
 
-function ruList() { const u = ruPicked(); return u ? ruFixtures(u) : []; }
+// The fixtures the page is working on: the picked universe's, or on the layout view with
+// ALL UNIVERSES on, those of every universe read. Each carries its universe (x.u).
+let ruAllUni = load('rdmUni.allUni', false) === true;
+function ruList() {
+  const u = ruPicked();
+  if (!u) return [];
+  return ruView === 'layout' && ruAllUni ? ruUniverses().flatMap(ruFixtures) : ruFixtures(u);
+}
 function ruFind(key) { return ruList().find(x => x.key === key); }
 function ruNote(t) { ruEls.note.textContent = '› ' + t; }
 function ruWhere(x) { return `${x.n.name} · ${x.p.name && x.n.art ? x.p.name : 'port ' + x.p.port}`; }
@@ -549,7 +561,7 @@ function ruEnd(f) { return f.start != null && f.footprint ? f.start + f.footprin
 // Other fixtures on the universe whose channels start…start+footprint-1 would share.
 function ruHits(list, x, start, footprint) {
   const last = start + footprint - 1;
-  return list.filter(o => o.key !== x.key && o.f.uid !== x.f.uid && o.f.start != null && o.f.footprint && start <= o.f.start + o.f.footprint - 1 && o.f.start <= last);
+  return list.filter(o => o.key !== x.key && o.u.key === x.u.key && o.f.uid !== x.f.uid && o.f.start != null && o.f.footprint && start <= o.f.start + o.f.footprint - 1 && o.f.start <= last);
 }
 function ruHitText(hits) { return hits.map(o => `${o.f.label || o.f.model || o.f.uid} (${o.f.start}–${o.f.start + o.f.footprint - 1}, ${ruWhere(o)})`).join(', '); }
 
@@ -1127,7 +1139,7 @@ function renderRdmUni(force) {
     return `<tr><td><b>${esc(n.name)}</b> <span class="mono muted">${esc(n.ip)}</span></td><td>${esc(n.art && p.name ? p.name : 'Port ' + p.port)}</td>
       <td class="muted">${esc(p.source || '—')}</td><td>${p.rdm ? '<span class="ru-on">On</span>' : '<span class="muted">Off</span>'}${ruTurnedOn.has(ruKeyOf(n, p)) && p.rdm ? ' <small class="muted">by this page</small>' : ''}</td><td>${st}</td></tr>`;
   }).join('');
-  const list = ruFixtures(u);
+  const list = ruList();
   // A fixture no longer read is no longer selected.
   const present = new Set(list.map(x => x.key));
   for (const k of [...ruSel]) if (!present.has(k)) ruSel.delete(k);
@@ -1138,7 +1150,7 @@ function renderRdmUni(force) {
   ruSetBody(`<div class="btn-row">${btnOn}${btnRead}${btnDisc}${btnOff}${btnAllOff}</div>
     <div class="ru-wrap"><table class="scheme-table ru-ports"><thead><tr><th>Node</th><th>Port</th><th>Fed by</th><th>RDM</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>${skipNote}
     <div class="ru-layout${ruPanel ? ' with-side' : ''}"><div class="ru-main">
-    <div class="fx-port-head ru-head"><span>${esc(u.label)}: ${list.length} fixture${list.length === 1 ? '' : 's'}${problems ? ` · <span class="fx-bad">${problems} with a problem</span>` : ''}</span>${ruViewRow(list)}</div>
+    <div class="fx-port-head ru-head"><span>${ruView === 'layout' && ruAllUni ? `All universes read (${new Set(list.map(x => x.u.key)).size})` : esc(u.label)}: ${list.length} fixture${list.length === 1 ? '' : 's'}${problems ? ` · <span class="fx-bad">${problems} with a problem</span>` : ''}</span>${ruViewRow(list)}</div>
     ${ruSelectRow(list)}${ruBatchBar(list)}
     ${ruView === 'layout' && list.length ? `<div id="rl-wrap">${ruLayoutHtml(list)}</div>` : list.length ? (ruView === 'tiles' ? ruTiles(list) : ruFixtureTable(list)) : `<div class="fx-note">${onPorts.length ? 'No fixtures read yet. Click Read fixtures.' : 'RDM is off on every port of this universe.'}</div>`}
     </div>${ruPanelHtml()}</div>`, force);
@@ -1159,7 +1171,7 @@ ruEls.chips.addEventListener('click', ev => {
 ruEls.body.addEventListener('click', ev => {
   const s = ev.target.closest('[data-ru-sel]');
   if (s && !s.disabled) {
-    const u = ruPicked(), list = u ? ruFixtures(u).filter(x => !x.f.error) : [];
+    const list = ruList().filter(x => !x.f.error);
     const key = s.dataset.ruSel;
     if (key === 'none') ruSel = new Set();
     else {
@@ -1257,7 +1269,7 @@ ruEls.body.addEventListener('input', ev => {
   }
   if ((k !== 'start' && k !== 'gap') || !b || b.kind !== 'readdress') return;
   b[k] = ev.target.value === '' ? null : Number(ev.target.value);
-  const u = ruPicked(), list = u ? ruFixtures(u) : [];
+  const list = ruList();
   $('ru-ra-preview').innerHTML = ruReaddressPreview(list, b);
   if ($('rl-wrap')) $('rl-wrap').innerHTML = ruLayoutHtml(list);   // the squares show old → new
   $('ru-ra-go-slot').innerHTML = ruReaddressGo(ruReaddressPlan(list, b), b.running ? 'disabled title="Running…"' : '');
