@@ -132,7 +132,9 @@ git tag -a v1.7.1 -m "..." && git push origin v1.7.1
   it holds UDP 6454; `Shared`, and a fake node for tests). `internal/sacn` is sACN: the E1.31
   packets, the receiver behind the sACN view (one per process, opened the first time
   the view asks, on UDP 5568), the sender, fixture profiles and patch behind sACN
-  control (`output.go`), and their API (`Mount`). `internal/app` puts them all on one
+  control (`output.go`), and their API (`Mount`). `internal/ma2show` reads the patch and layouts out of a grandMA2
+  show file for the Layout tab's import (never commit a real show file: they hold names and phone numbers;
+  `MA2_SHOW_FILE=<path> go test ./internal/ma2show -run TestRealShow -v` reads one). `internal/app` puts them all on one
   mux (`NewMux`, `Title`). `luminex-commission-go` is only the desktop `main` around
   it, and `mobile/lntmobile` the iPad app's (bound with gomobile; scans go through the
   app's own Bonjour browser, `luminex.SetExternalBrowser`, because iOS blocks our mDNS

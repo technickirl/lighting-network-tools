@@ -191,6 +191,33 @@ importexport folder): each fixture becomes a square where it sits on the console
 number gives the address, universe × 1000 + address (2033 is universe 2, address 33; the multiplier can be
 changed). There is no undo and no export back to the console.
 
+**A grandMA2 show file.** The same button takes a whole show file (`.show.gz`, as the console or onPC saves it;
+any file that is not `.xml` is taken to be one). The tool reads it itself (`POST /api/fixture-layouts/ma2show`,
+`internal/ma2show`) and lists every layout in it with its fixture count: tick the ones to bring in, **ALL** or
+**NONE**, and **IMPORT** makes one layout here for each, under the console's name (a name already in use gets a
+number after it). What the show file adds to a layout XML:
+
+- **Addresses come from the show's patch**, not from the fixture number, so a fixture with only a channel ID, or one
+  numbered some other way, still lands on its real universe and address. A fixture that is not patched is left out.
+- **The fixture's name** on the console is the square's label.
+- **Cells are the console's sub-fixtures**: the patch says which sub-fixture is the fixture's master, so the control
+  cell is known and not worked out from where cells are piled, and each cell's first channel is its sub-fixture's own
+  address. A fixture with sub-fixtures also gets a channel count, which is an estimate (each sub-fixture runs to the
+  next one's address, and the last is taken to be as long as the one before it, or as its channel count if it is the
+  master).
+- **Fixture types**: the form lists the console's fixture types on the ticked layouts, with a profile list beside
+  each. A type is matched by itself when exactly one profile's name has every word of the console's name; pick
+  another, or **Not said**. A profile gives the channel count and each cell's first channel, as at the XML import.
+
+The show file's format is the console's own and not published: the reader was worked out from three real show files
+(2022 to 2026) and checks every offset and count it reads. A layout it cannot follow to the end is offered with what
+was read and marked **part read**; one with no fixtures read is listed but cannot be ticked. Boxes, text, images and
+colours on a layout are not brought in, nor are macro, group or preset elements, and the file is never written. On
+all three files every layout was read in full (43, 8 and 5 layouts; the largest 2,112 cells) and the patch of one was
+compared line by line with a second reading of the same file. Not yet compared with a console's own export of the
+same show, so which way up a layout comes out is as the XML import has it and unchecked (18 Dec 2026). Cells drawn
+by hand on a console are not quite in line: cells nearer than a quarter of a cell are one row or column (at the XML import too, when the file gives cell sizes).
+
 The tool keeps the layouts (`fixture-layouts.json` in the config folder, `LUMINEX_LAYOUT_FILE` to move it;
 `GET /api/fixture-layouts`, `POST /api/fixture-layouts/save|delete|place`), so the laptop and an iPad see the
 same ones. Which fixture is on which square is kept by universe and address, apart from the drawings: a
@@ -198,7 +225,7 @@ fixture placed on one layout shows as placed on every layout with that square, a
 leaves the fixture with the old address. The only things sent to a fixture are the address and mode on a
 drop or SEND AGAIN, and identify; under `DRY_RUN=1` nothing is sent and the square is marked placed in
 orange. Checked against the fake node with a mouse (18 Dec 2026); not yet on real fixtures or by touch on an
-iPad. The grandMA2 import was checked against RDMrop's sample file and one real export.
+iPad. The grandMA2 XML import was checked against RDMrop's sample file and one real export.
 
 **sACN, View** shows what is arriving on each sACN universe: a chip per universe, wrapping onto more rows, with a dot for its state (green one source, grey nothing
 arriving, amber two sources at the same priority, red could not listen), and for the one picked its source

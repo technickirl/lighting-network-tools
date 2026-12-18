@@ -720,6 +720,7 @@ func Mount(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("POST /api/groups/profiles/delete", handleProfilesDelete)
 	mux.HandleFunc("GET /api/fixture-layouts", handleFxLayouts)
 	mux.HandleFunc("POST /api/fixture-layouts/{do}", handleFxLayouts)
+	mux.HandleFunc("POST /api/fixture-layouts/ma2show", handleMa2Show)
 	mux.HandleFunc("POST /api/client-log", handleClientLog)
 	mux.HandleFunc("POST /api/apply", handleApply)
 	mux.HandleFunc("POST /api/reset", handleReset)
