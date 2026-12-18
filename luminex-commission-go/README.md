@@ -115,24 +115,41 @@ side by side. **STOP** stops after the fixture each node is changing. Each row s
 `cmd/fakenode` only (one node, two universes), not yet on a real rig or across two nodes; whether a LumiNode's Art-Net
 universe number matches another maker's port-address for the same universe is not yet checked.
 
-**LAYOUT** (`rdm-layout.js`), beside TILES and TABLE, shows the universe's fixtures as squares on a grid, to be put where
-they hang in the rig. Fixtures not placed yet wait in a tray above the grid: drag one onto a cell, or **PLACE ALL** puts
-them down in address order, so many to a row, under what is already there. Drag a square to move it; a selected square
-takes every selected square with it. A cell holds one fixture, so a drop onto a taken cell is refused. A tap selects (the
-order of selecting is kept and numbered on the squares), a double tap opens the fixture page, and with a mouse a drag on
-empty grid selects what the box touches. **UNPLACE** sends the selected back to the tray at once. **ROUTING** draws the DMX
-cable through the fixtures in address order, from ● to ■. The layout is one drawing of the whole rig, kept by the tool by
-RDM UID (`GET`/`POST /api/fixture-layout`, `fixture-layout.json` beside the group profiles; `LUMINEX_LAYOUT_FILE` moves
-it), so the laptop and an iPad share it; fixtures read on other universes show dimmed and cannot be moved from here.
-Placing, moving and unplacing send nothing to any fixture.
+**Fixtures, Layout** (`fx-layout.js`) addresses a rig from a drawing of it, the way RDMrop does (Tom Crosbie's
+tool, where the idea comes from). A layout is a grid of squares made before the fixtures are addressed: each
+square is a place a fixture hangs and carries the universe and DMX address the fixture there is to have. The
+fixtures read over RDM (the same read as All nodes, every universe at once) are cards beside it, each showing
+universe · address, name, model and mode. **Tap a card**: the fixture identifies, so you can see which light
+it is, and a blue bar says what is being placed. **Tap the square where that light hangs** (with a mouse, or
+drag the card onto it): the page sends the fixture the square's address, and the mode chosen for its type
+under **Mode on drop** when it is not already in it, reads it back, and records the fixture on that square.
+The square goes green when the fixture is on the square's address, orange when something does not match (it
+is plugged into another universe, the address did not take, its channel count differs from the square's, or
+it shares channels), red when the send failed, grey when the fixture placed there is not in this read. A
+fixture on a port of another universe is still sent the address, with a warning: RDM cannot move it to
+another line. A tap on a placed square identifies its fixture and offers **SEND AGAIN** and **UNLINK**
+(unlinking sends nothing). **LINK MATCHING** marks every unplaced fixture that is already on an empty
+square's universe and address as placed, sending nothing. **ROUTING** draws each universe's cable through its
+squares in address order.
 
-**Addressing by position**: READDRESS… has an order. *Patch order* is as before; *As selected* numbers them in the order
-they were selected; the four layout orders go across the rows or down the columns, straight or snaking (every other line
-backwards, so the cable never runs back), from the corner picked. Opened from the layout view it starts on *snake along
-the rows, from top left*. The squares then show old → new and the route in the new order, before anything is sent;
-selected fixtures that are not on the layout stop a layout order and are counted. The writes are READDRESS's own (one RDM
-SET per fixture, refused under `DRY_RUN=1`). Tried on the fake node only, with a mouse; not yet on real fixtures or by
-touch on an iPad (18 Dec 2026).
+Layouts are made in the tool: **＋ NEW**, then **EDIT LAYOUT**. **GRID…** adds rows × columns of squares from a
+universe and address with a channel count each, numbered across the rows, down the columns or snaking, from
+any corner, and moves to the next universe when one is full. A tap on an empty cell adds one square from the
+U / A / ch fields, which then move on. Tap squares to select them (in order; a mouse can drag a box), drag to
+move, **# RENUMBER…** for new addresses in the order selected or by position, **DELETE** to remove them.
+**IMPORT grandMA2…** reads a layout exported on the console (`Export Layout 1 "front"`, the XML in its
+importexport folder): each fixture becomes a square where it sits on the console's layout, and its fixture
+number gives the address, universe × 1000 + address (2033 is universe 2, address 33; the multiplier can be
+changed). There is no undo and no export back to the console.
+
+The tool keeps the layouts (`fixture-layouts.json` in the config folder, `LUMINEX_LAYOUT_FILE` to move it;
+`GET /api/fixture-layouts`, `POST /api/fixture-layouts/save|delete|place`), so the laptop and an iPad see the
+same ones. Which fixture is on which square is kept by universe and address, apart from the drawings: a
+fixture placed on one layout shows as placed on every layout with that square, and renumbering a square
+leaves the fixture with the old address. The only things sent to a fixture are the address and mode on a
+drop or SEND AGAIN, and identify; under `DRY_RUN=1` nothing is sent and the square is marked placed in
+orange. Checked against the fake node with a mouse (18 Dec 2026); not yet on real fixtures or by touch on an
+iPad, and the grandMA2 import only against RDMrop's sample file.
 
 **sACN, View** shows what is arriving on each sACN universe: a chip per universe, wrapping onto more rows, with a dot for its state (green one source, grey nothing
 arriving, amber two sources at the same priority, red could not listen), and for the one picked its source

@@ -38,7 +38,7 @@ func TestBothPagesAndAPIsOnOneServer(t *testing.T) {
 		{"/fixtures.js", 200, "readAllFixtures"},
 		{"/porttiles.js", 200, "window.PortTiles"},
 		{"/rdm-universe.js", 200, "function renderRdmUni"},
-		{"/rdm-layout.js", 200, "function ruLayoutHtml"},
+		{"/fx-layout.js", 200, "function renderFxLayout"},
 		{"/sacn.js", 200, "function sacnShown"},
 		{"/sacn-out.js", 200, "function sacnOutShown"},
 		{"/", 200, `id="sacnOutView"`},

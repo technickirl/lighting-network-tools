@@ -274,13 +274,8 @@ function ruReadValue(s, id = 'ru-b-val') {
 // last (or its own, keeping its mode), or every N channels. Unselected fixtures on
 // the universe that the new patch would overlap are a warning, not a stop.
 function ruReaddressPlan(list, b) {
-  let sel = ruSelected(list).filter(x => !x.f.error && x.f.start != null)
+  const sel = ruSelected(list).filter(x => !x.f.error && x.f.start != null)
     .sort((x, y) => x.f.start - y.f.start || x.f.uid.localeCompare(y.f.uid));
-  // The order they are numbered in: as patched now, as selected, or from where they sit on the layout.
-  const order = b.order || 'patch';
-  let unplaced = 0;
-  if (order === 'selected') { const at = new Map([...ruSel].map((k, i) => [k, i])); sel.sort((x, y) => at.get(x.key) - at.get(y.key)); }
-  else if (rlIsLayoutOrder(order)) ({ sorted: sel, unplaced } = rlSort(sel, order, b.corner));
   const mode = b.mode && b.options ? b.options.find(o => o.number === b.mode) : null;
   const rows = [];
   let at = b.start, block = '';
@@ -294,18 +289,17 @@ function ruReaddressPlan(list, b) {
   if (!Number.isInteger(b.start) || b.start < 1 || b.start > 512) block = 'Start at an address from 1 to 512';
   else if (b.gap != null && (!Number.isInteger(b.gap) || b.gap < 1 || b.gap > 512)) block = 'Spacing takes 1 to 512 channels';
   else if (end > 512) block = `The last one would end at ${end}, past channel 512`;
-  if (unplaced) block = `${unplaced} of the selected ${unplaced === 1 ? 'is' : 'are'} not on the layout: place ${unplaced === 1 ? 'it' : 'them'}, or pick another order`;
   const others = list.filter(o => !ruSel.has(o.key) && o.f.start != null && o.f.footprint);
   const hits = others.filter(o => rows.some(r => r.footprint && r.start <= o.f.start + o.f.footprint - 1 && o.f.start <= r.start + r.footprint - 1));
-  return { rows, end, block, hits, skipped: ruSelected(list).length - rows.length - unplaced };
+  return { rows, end, block, hits, skipped: ruSelected(list).length - rows.length };
 }
 function ruReaddressPreview(list, b) {
   const p = ruReaddressPlan(list, b);
-  if (!p.rows.length) return `<span class="fx-warn">${esc(p.block || 'None of them has a DMX address.')}</span>`;
+  if (!p.rows.length) return '<span class="fx-warn">None of them has a DMX address.</span>';
   const warn = [p.block,
     p.hits.length ? `Would share channels with ${p.hits.map(o => `${o.f.label || o.f.model || o.f.uid} (${o.f.start}–${o.f.start + o.f.footprint - 1}, ${o.n.name} port ${o.p.port})`).join(', ')}, not selected.` : '',
     p.skipped ? `${p.skipped} without an address left as they are.` : ''].filter(Boolean).join(' ');
-  return `<span>${p.rows.length} ${esc({ patch: 'in patch order', selected: 'as selected' }[b.order || 'patch'] || rlOrderLabel(b.order).replace('Layout: ', 'by layout, ') + ' ' + (RL_CORNERS.find(c => c[0] === (b.corner || 'tl')) || RL_CORNERS[0])[1])}, ${p.rows[0].start}–${p.end}: ${p.rows.map(r => `${r.x.f.start}→${r.start}`).join(' · ')}</span>${warn ? ` <span class="fx-warn">${esc(warn)}</span>` : ''}`;
+  return `<span>${p.rows.length} in patch order, ${p.rows[0].start}–${p.end}: ${p.rows.map(r => `${r.x.f.start}→${r.start}`).join(' · ')}</span>${warn ? ` <span class="fx-warn">${esc(warn)}</span>` : ''}`;
 }
 function ruReaddressGo(plan, dis) {
   return `<button id="ru-ra-go" class="btn btn-primary btn-small" data-ru-act="b-run" ${dis || (plan.block || !plan.rows.length ? `disabled title="${esc(plan.block || 'Nothing to readdress')}"` : `title="Set the new patch on ${plan.rows.length} fixture${plan.rows.length === 1 ? '' : 's'}"`)}>READDRESS ${plan.rows.length}</button>`;
@@ -344,8 +338,6 @@ function ruBatchBar(list) {
     const fit = mode ? mode.footprint : addressed.length && addressed.every(x => x.f.footprint === addressed[0].f.footprint) ? addressed[0].f.footprint : 'each';
     extra = `<select data-ru-in="mode" ${bdis} title="${b.options ? 'The mode (personality) to set on all of them' : 'Mixed models, or still reading: each keeps its own mode'}"><option value="0">Keep each one's mode</option>
         ${(b.options || []).map(o => `<option value="${o.number}" ${o.number === b.mode ? 'selected' : ''}>${o.number}: ${esc(o.name || 'personality ' + o.number)} (${o.footprint} ch)</option>`).join('')}</select>
-      <select data-ru-in="order" ${bdis} title="The order they are numbered in. The layout orders go by where each fixture sits on the LAYOUT view">${RL_ORDERS.map(([k, t]) => `<option value="${k}" ${k === (b.order || 'patch') ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <select data-ru-in="corner" ${running ? bdis : rlIsLayoutOrder(b.order) ? 'title="The corner the numbering starts in"' : 'disabled title="For the layout orders"'}>${RL_CORNERS.map(([k, t]) => `<option value="${k}" ${k === (b.corner || 'tl') ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <label class="muted">from <input class="ru-num" type="number" inputmode="numeric" min="1" max="512" value="${b.start ?? ''}" data-ru-in="start" ${bdis}></label>
       <label class="muted">every <input class="ru-num" type="number" inputmode="numeric" min="1" max="512" placeholder="${fit === 'each' ? 'fit' : fit + ' (fit)'}" value="${b.gap ?? ''}" data-ru-in="gap" ${bdis} title="Channels from one start address to the next. Empty: each takes its footprint, no gaps"> ch</label>
       <span id="ru-ra-go-slot">${ruReaddressGo(plan, bdis)}</span>${b.error ? ` <span class="muted">${esc(b.error)}</span>` : ''}
@@ -370,8 +362,7 @@ async function ruBatchOpen(kind) {
   const b = ruBatch, first = sel[0];
   if (kind === 'readdress') {
     const addressed = sel.filter(x => x.f.start != null && !x.f.error);
-    Object.assign(b, { mode: 0, start: addressed.length ? Math.min(...addressed.map(x => x.f.start)) : 1, gap: null, options: null,
-      order: ruView === 'layout' ? 'snake-rows' : 'patch', corner: 'tl' });
+    Object.assign(b, { mode: 0, start: addressed.length ? Math.min(...addressed.map(x => x.f.start)) : 1, gap: null, options: null });
   }
   if (kind === 'factory') b.keepAddr = true;
   renderRdmUni(true);
@@ -532,7 +523,7 @@ async function ruRediscover(items) {
 // tile identifies the fixture (a tap on another moves it there), a double tap
 // opens its page beside the tiles, and a tap on its address opens the keypad.
 
-let ruView = ['table', 'layout'].includes(load('rdmUni.view', 'tiles')) ? load('rdmUni.view', 'tiles') : 'tiles';
+let ruView = load('rdmUni.view', 'tiles') === 'table' ? 'table' : 'tiles';
 let ruPickFx = '';         // the fixture a tap picked: it identifies
 let ruPanel = null;        // { key, details, error, loading, confirm, confirmParam, keepAddr, edit }
 let ruTyping = null;       // { key, value, fresh, order, sending, error }: the keypad
@@ -610,8 +601,8 @@ function ruFixtureTable(list) {
 function ruViewRow(list) {
   if (!list.length) return '';
   const busy = ruBusy(), bz = busy ? `disabled title="${esc(busy)}"` : '';
-  const v = (k, label) => `<button type="button" class="sel-chip${ruView === k ? ' on' : ''}" data-ru-act="view" data-view="${k}" title="${k === 'layout' ? 'Show the fixtures on a grid, placed as they hang, to address them by position' : `Show the fixtures as ${k === 'tiles' ? 'tiles' : 'a table'}`}">${label}</button>`;
-  return `<span class="ru-view">${v('tiles', 'TILES')}${v('table', 'TABLE')}${v('layout', 'LAYOUT')}
+  const v = (k, label) => `<button type="button" class="sel-chip${ruView === k ? ' on' : ''}" data-ru-act="view" data-view="${k}" title="Show the fixtures as ${k === 'tiles' ? 'tiles' : 'a table'}">${label}</button>`;
+  return `<span class="ru-view">${v('tiles', 'TILES')}${v('table', 'TABLE')}
     <button type="button" class="sel-chip${ruFollow ? ' on' : ''}" data-ru-act="follow" title="${ruFollow ? 'Stop Follow ID: fixtures it turned on stop identifying' : 'Identify whatever is picked: the address being typed on the keypad, and every ticked fixture'}">${ruFollow ? '◉' : '○'} FOLLOW ID</button>
     <button type="button" class="sel-chip" data-ru-act="id-off-all" ${bz || `title="Turn identify off on all ${list.length} fixtures on this universe, whatever turned it on, and stop Follow ID"`}>ID OFF</button></span>`;
 }
@@ -1140,7 +1131,7 @@ function renderRdmUni(force) {
     <div class="ru-layout${ruPanel ? ' with-side' : ''}"><div class="ru-main">
     <div class="fx-port-head ru-head"><span>${esc(u.label)}: ${list.length} fixture${list.length === 1 ? '' : 's'}${problems ? ` · <span class="fx-bad">${problems} with a problem</span>` : ''}</span>${ruViewRow(list)}</div>
     ${ruSelectRow(list)}${ruBatchBar(list)}
-    ${ruView === 'layout' && list.length ? `<div id="rl-wrap">${ruLayoutHtml(list)}</div>` : list.length ? (ruView === 'tiles' ? ruTiles(list) : ruFixtureTable(list)) : `<div class="fx-note">${onPorts.length ? 'No fixtures read yet. Click Read fixtures.' : 'RDM is off on every port of this universe.'}</div>`}
+    ${list.length ? (ruView === 'tiles' ? ruTiles(list) : ruFixtureTable(list)) : `<div class="fx-note">${onPorts.length ? 'No fixtures read yet. Click Read fixtures.' : 'RDM is off on every port of this universe.'}</div>`}
     </div>${ruPanelHtml()}</div>`, force);
   const kp = ruKeypadHtml();
   if (kp !== ruKpHtml) { ruKpHtml = kp; ruKpHost.innerHTML = kp; }
@@ -1239,7 +1230,6 @@ ruEls.body.addEventListener('change', ev => {
   if (k === 'pers') ruBatch.pers = +t.value;
   if (k === 'pid') { ruBatch.pid = +t.value; renderRdmUni(true); }
   if (k === 'mode') { ruBatch.mode = +t.value; renderRdmUni(true); }
-  if (k === 'order' || k === 'corner') { ruBatch[k] = t.value; renderRdmUni(true); }
 });
 // Typing in from / every updates the preview and the button in place: a full
 // redraw would replace the field under the cursor.
@@ -1259,6 +1249,5 @@ ruEls.body.addEventListener('input', ev => {
   b[k] = ev.target.value === '' ? null : Number(ev.target.value);
   const u = ruPicked(), list = u ? ruFixtures(u) : [];
   $('ru-ra-preview').innerHTML = ruReaddressPreview(list, b);
-  if ($('rl-wrap')) $('rl-wrap').innerHTML = ruLayoutHtml(list);   // the squares show old → new
   $('ru-ra-go-slot').innerHTML = ruReaddressGo(ruReaddressPlan(list, b), b.running ? 'disabled title="Running…"' : '');
 });
