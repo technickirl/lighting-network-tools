@@ -36,6 +36,13 @@ every 5 s while All devices is on show, never while a job runs or the page is in
 is asked again after 30 s. The app keeps each node's answer for 4 s, so a laptop and an iPad showing the list share one
 read. Nodes that are unreachable, share an address or are in a job get no tiles. Fakes only so far (18 Dec 2026).
 
+**Switch port strip.** Under each GigaCore on All devices is one square per port: green with link, dark without,
+red when the port is disabled, with its group's colour along the top (striped for a trunk or ISL) and a yellow dot
+when PoE is powering something. The tooltip gives the port's legend, group and speed. It only reads, every 10 s while
+All devices is on show and no job has the switch: Gen2 `GET /api/ports/port`, `/api/groups/group` and `/api/poe/ports`;
+Gen1 `GET /config/ports` and `/config/groups`. On Gen1 only the group is certain: the link shows when a field of the
+port's record reads `Up` or `Down`, and disabled and PoE are not read. Fakes only so far (18 Dec 2026).
+
 **Groups** reads each GigaCore Gen1's groups (Luminex's name for VLANs): name, VLAN ID, and the ports in each,
 with the colour the switch gives each group (`POST /api/groups/read` sends GET requests to `/config/groups` and
 `/config/ports`). **Name groups** sets names for groups 2 and up on the ticked switches (1 to 16 letters, numbers,

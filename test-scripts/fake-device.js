@@ -61,7 +61,9 @@ const srv = http.createServer((req, res) => {
                  'GET /config/ip2_ll_ip': 'gen1', 'POST /config/ip2_config': 'gen1',
                  'GET /api/lldp/neighbor': 'luminode', 'GET /config/lldp_neighbors': 'gen1',
                  'GET /api/deviceinfo/auth': 'luminode', 'PUT /api/deviceinfo/auth': 'luminode',
-                 'GET /api/security/enabled': 'gen2', 'PUT /api/security/enabled': 'gen2' }[key];
+                 'GET /api/security/enabled': 'gen2', 'PUT /api/security/enabled': 'gen2',
+                 'GET /config/groups': 'gen1', 'GET /config/ports': 'gen1',
+                 'GET /api/ports/port': 'gen2', 'GET /api/groups/group': 'gen2', 'GET /api/poe/ports': 'gen2' }[key];
     // LumiNode: PUT /api/ipsettings {ipaddress}. GigaCore Gen2: PUT /api/ip_settings
     // {mode,ip_address,prefix_length,default_gateway} (real 16tf, Nov 2026).
     let newIp = null, prefix = 16;
@@ -121,6 +123,30 @@ const srv = http.createServer((req, res) => {
       return;
     }
     if (key === 'GET /config/ip2_ll_ip') { res.writeHead(200); return res.end('OK'); }
+    // The port strip's reads. Gen1's /config/groups is in the shape a real GigaCore 10 sent; the fields of
+    // /config/ports after the port number are made up (the real ones are not known), with Up / Down among them.
+    if (key === 'GET /config/groups') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end('0/ISL/ISL/15,16//#999999/0/1/0/0/0/0|1/Management/Management/1,2,3,4,5,6//#325197/0/1/1/1/0/0|2/Normal/Lighting/7,8,9,10,11,12//#E80000/0/200/1/1/0/0|3/Normal/Show%20Net/13,14//#32CD32/0/300/1/1/0/0');
+    }
+    if (key === 'GET /config/ports') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(Array.from({ length: 16 }, (_, i) => `${i + 1}/x/1/${[0, 1, 6, 7, 14].includes(i) ? 'Up' : 'Down'}`).join('|') + '|');
+    }
+    // Gen2, in the WebApi 1.5.0 spec's shape: ten ports, two groups and a trunk, PoE on two ports.
+    if (key === 'GET /api/ports/port') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(Array.from({ length: 10 }, (_, i) => ({ port_number: i + 1, legend: i === 0 ? 'FOH' : '', enabled: i !== 5,
+        link_state: [0, 2, 3, 8].includes(i) ? '1gbps fdx' : 'down', member_of: i > 7 ? { type: 'trunk', id: 1 } : { type: 'group', id: i < 4 ? 1 : 2 } }))));
+    }
+    if (key === 'GET /api/groups/group') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify([{ group_id: 1, name: 'Management', color: '#325197' }, { group_id: 2, name: 'Lighting', color: '#E80000' }]));
+    }
+    if (key === 'GET /api/poe/ports') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(Array.from({ length: 8 }, (_, i) => ({ port_number: i + 1, enabled: true, indication: i === 2 || i === 3 ? 'sourcing' : 'enabled' }))));
+    }
     res.writeHead(200, { 'Content-Type': fake.kind === 'gen1' ? 'text/plain' : 'application/json' });
     res.end(fake.kind === 'gen1' ? '123|1/0/0/0/0' : JSON.stringify({ type: fake.txt.product_type, serial: fake.txt.serial, ID: 0, colors: [], short_name: fake.txt.device_name, long_name: fake.txt.product_type }));
   });

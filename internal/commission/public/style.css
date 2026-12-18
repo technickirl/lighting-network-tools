@@ -157,6 +157,22 @@ pre.txt { font-size: 10px; white-space: pre-wrap; word-break: break-all; color: 
 .ptile-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-size: 11px; color: var(--muted); }
 .ptile-key span { display: inline-flex; align-items: center; gap: 5px; }
 .ptile-rdm-key { display: inline-block; width: 14px; height: 3px; background: var(--ok); }
+/* Port strip: one square per port under a GigaCore's row. */
+.pports { gap: 3px; align-items: center; }
+.pport { position: relative; width: 20px; height: 24px; display: flex; align-items: flex-end; justify-content: center; border-radius: 2px; background: #2a2a30; overflow: hidden; cursor: default; }
+.pport i { position: absolute; left: 0; right: 0; top: 0; height: 5px; background: var(--border2); }
+.pport.trunk i { background: repeating-linear-gradient(90deg, #999 0 3px, #555 3px 6px); }
+.pport b { font: 9px var(--mono); color: var(--muted); padding-bottom: 2px; }
+.pport.up { background: #15803d; } .pport.up b { color: #eafff0; }
+.pport.off { background: #7f1d1d; } .pport.off b { color: #fecaca; }
+.pport.unknown { background: transparent; box-shadow: inset 0 0 0 1px var(--border2); }
+.pport.poe-sourcing::after, .pport.poe-error::after, .pport-key.poe::after { content: ''; position: absolute; right: 2px; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: #fde047; }
+.pport.poe-error::after { background: var(--error); box-shadow: 0 0 0 1px #fff; }
+.pports .ptile-note { margin-left: 8px; }
+.pport-key { position: relative; display: inline-block; width: 10px; height: 12px; border-radius: 2px; background: #2a2a30; }
+.pport-key.up { background: #15803d; } .pport-key.off { background: #7f1d1d; }
+.pport-key.poe::after { right: 1px; top: 2px; }
+.ptile-key b { font-weight: 600; color: var(--text); }
 .add-device { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .add-device input { font: 13px var(--mono); padding: 6px 8px; width: 150px; background: var(--raised); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; }
 .add-device .btn { font-size: 12px; padding: 5px 12px; }
