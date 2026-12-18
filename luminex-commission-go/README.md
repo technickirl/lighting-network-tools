@@ -209,13 +209,16 @@ number after it). What the show file adds to a layout XML:
   each. A type is matched by itself when exactly one profile's name has every word of the console's name; pick
   another, or **Not said**. A profile gives the channel count and each cell's first channel, as at the XML import.
 
-The show file's format is the console's own and not published: the reader was worked out from three real show files
+The show file's format is the console's own and not published: the reader was worked out from four real show files
 (2022 to 2026) and checks every offset and count it reads. A layout it cannot follow to the end is offered with what
 was read and marked **part read**; one with no fixtures read is listed but cannot be ticked. Boxes, text, images and
 colours on a layout are not brought in, nor are macro, group or preset elements, and the file is never written. On
-all three files every layout was read in full (43, 8 and 5 layouts; the largest 2,112 cells) and the patch of one was
-compared line by line with a second reading of the same file. Not yet compared with a console's own export of the
-same show, so which way up a layout comes out is as the XML import has it and unchecked (18 Dec 2026). Cells drawn
+all four files every layout was read in full (43, 15, 8 and 5 layouts; the largest 2,112 cells) and the patch of one was
+compared line by line with a second reading of the same file. One layout was also compared with the console's own
+`Export Layout` of the same show (695 cells of 139 five-cell fixtures): every cell had the same fixture, sub-fixture
+number, centre and size, in the same order, so a layout comes out the same way up from either import (18 Dec 2026).
+That fourth file showed that a patch layer's two numbers need not match, which the first version took as the mark of
+a layer: 240 of its fixtures and seven of its layouts were missed or part read until that was dropped. Cells drawn
 by hand on a console are not quite in line: cells nearer than a quarter of a cell are one row or column (at the XML import too, when the file gives cell sizes).
 
 The tool keeps the layouts (`fixture-layouts.json` in the config folder, `LUMINEX_LAYOUT_FILE` to move it;

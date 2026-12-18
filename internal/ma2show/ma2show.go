@@ -320,7 +320,9 @@ func (p *parser) readPatch() {
 			continue
 		}
 		r, ok := p.record(o, recLayer)
-		if !ok || r.size != 12 || r.a != r.b || r.name == "" || !p.has(r.end, 4) {
+		// The two numbers before a layer's body are usually the same, but not in a show whose
+		// layers have been deleted and added: nothing may rely on it.
+		if !ok || r.size != 12 || r.name == "" || !p.has(r.end, 4) {
 			continue
 		}
 		n := int(p.u32(r.end))
