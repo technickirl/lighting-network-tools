@@ -562,6 +562,14 @@ span.grp-cell { cursor: default; }
 .fl-form, .fl-sqinfo, .fl-modes { padding: 8px 10px; background: var(--raised); border: 1px solid var(--border); border-radius: 4px; }
 .fl-bar input, .fl-form input, .fl-form select, .fl-modes select { font: 12px var(--mono); background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 3px; padding: 3px 6px; }
 .fl-modes label { display: inline-flex; align-items: center; gap: 6px; }
+/* The grandMA2 show file form: the layouts to tick, and the console's fixture types */
+.fl-show { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.fl-show-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 14px; max-height: 40vh; overflow-y: auto; padding: 6px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; }
+.fl-show-row { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.fl-show-row input[type=checkbox] { width: 16px; height: 16px; flex: none; }
+.fl-show-row select { margin-left: auto; max-width: 55%; }
+.fl-show-row small { color: var(--muted, #888); white-space: nowrap; }
+.fl-show-go { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--error); display: inline-block; }
 .fl-ok { color: var(--ok); }
 .fl-placing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; position: sticky; top: 0; z-index: 6; }
