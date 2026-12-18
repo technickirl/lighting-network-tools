@@ -223,6 +223,74 @@ type gdtfCopy struct {
 	name   string
 	offset map[string]int // DMX break → offset (1 = no move)
 	last   int            // the last Break's offset, for DMXBreak "Overwrite"
+	x, y   float64        // where the copy sits on the fixture, from its Position
+}
+
+// gdtfPosition answers the x and y a geometry's Position matrix moves it by:
+// "{1,0,0,x}{0,1,0,y}{0,0,1,z}{0,0,0,1}".
+func gdtfPosition(s string) (x, y float64) {
+	rows := strings.Split(strings.Trim(strings.TrimSpace(s), "{}"), "}{")
+	if len(rows) < 2 {
+		return 0, 0
+	}
+	last := func(row string) float64 {
+		f := strings.Split(row, ",")
+		v, _ := strconv.ParseFloat(strings.TrimSpace(f[len(f)-1]), 64)
+		return v
+	}
+	return last(rows[0]), last(rows[1])
+}
+
+// gdtfLines sorts positions along one axis into lines: values closer together
+// than half an even spacing are the same line (files give 0.135 and 0.135313).
+func gdtfLines(vals []float64) func(float64) int {
+	s := append([]float64(nil), vals...)
+	sort.Float64s(s)
+	tol := (s[len(s)-1] - s[0]) / float64(2*len(s))
+	var lines []float64
+	for _, v := range s {
+		if len(lines) == 0 || v-lines[len(lines)-1] > tol {
+			lines = append(lines, v)
+		}
+	}
+	return func(v float64) int {
+		at := 0
+		for i, l := range lines {
+			if v >= l-tol {
+				at = i
+			}
+		}
+		return at
+	}
+}
+
+// gdtfCells turns a mode's copies of one geometry (a panel's zones, a batten's
+// pixels) into cells on a grid: columns left to right by x, rows top to bottom by
+// y (up in the file), numbered in the file's order, each with its lowest channel.
+// Nil when two land on one spot.
+func gdtfCells(copies []gdtfCopy, first map[string]int) []ProfileCell {
+	if len(copies) < 2 || len(copies) > 256 {
+		return nil
+	}
+	xs, ys := make([]float64, len(copies)), make([]float64, len(copies))
+	for i, c := range copies {
+		xs[i], ys[i] = c.x, c.y
+	}
+	col, row := gdtfLines(xs), gdtfLines(ys)
+	top := 0
+	for _, y := range ys {
+		top = max(top, row(y))
+	}
+	cells, seen := []ProfileCell{}, map[[2]int]bool{}
+	for i, c := range copies {
+		cell := ProfileCell{N: i + 1, X: col(c.x), Y: top - row(c.y), Channel: first[c.name]}
+		if seen[[2]int{cell.X, cell.Y}] || cell.X > 31 || cell.Y > 31 || cell.Channel > 512 {
+			return nil
+		}
+		seen[[2]int{cell.X, cell.Y}] = true
+		cells = append(cells, cell)
+	}
+	return cells
 }
 
 func gdtfContains(n *gdtfNode, name string) bool {
@@ -240,6 +308,7 @@ func gdtfContains(n *gdtfNode, name string) bool {
 func gdtfRefs(n *gdtfNode, to string, out *[]gdtfCopy) {
 	if n.XMLName.Local == "GeometryReference" && n.attr("Geometry") == to {
 		c := gdtfCopy{name: n.attr("Name"), offset: map[string]int{}, last: 1}
+		c.x, c.y = gdtfPosition(n.attr("Position"))
 		for _, b := range n.all("Break") {
 			off, err := strconv.Atoi(b.attr("DMXOffset"))
 			if err != nil || off < 1 {
@@ -352,6 +421,8 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 		}
 		chs := map[int]Channel{} // DMX address in the fixture → channel
 		why, dimmer, breaks := "", false, false
+		var cellCopies []gdtfCopy     // the geometry the mode has most copies of: its cells
+		cellFirst := map[string]int{} // a copy's name → its lowest channel
 		var dcs []*gdtfNode
 		if list := mode.child("DMXChannels"); list != nil {
 			dcs = list.all("DMXChannel")
@@ -401,6 +472,9 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 			defaults, _ := gdtfValue(def, len(offs))
 			highlight, hasHL := gdtfValue(dc.attr("Highlight"), len(offs))
 			copies := gdtfCopies(geometries, modeRoot, dc.attr("Geometry"))
+			if len(copies) > len(cellCopies) {
+				cellCopies = copies
+			}
 			for ci, cp := range copies {
 				move := 0
 				if br == "Overwrite" {
@@ -413,6 +487,9 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 				}
 				for bi, off := range offs {
 					addr := off + move
+					if at, ok := cellFirst[cp.name]; len(copies) > 1 && (!ok || addr < at) {
+						cellFirst[cp.name] = addr
+					}
 					c := Channel{Name: name, Type: typ}
 					if len(copies) > 1 {
 						tag := cp.name
@@ -464,7 +541,7 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 				last = a
 			}
 		}
-		p := Profile{Channels: make([]Channel, last)}
+		p := Profile{Channels: make([]Channel, last), Cells: gdtfCells(cellCopies, cellFirst)}
 		for a := 1; a <= last; a++ {
 			c, ok := chs[a]
 			if !ok {

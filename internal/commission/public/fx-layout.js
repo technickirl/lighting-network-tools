@@ -44,12 +44,32 @@ const flStatus = {};         // 'universe.address' → { state: 'busy' | 'ok' | 
 const flModes = {};          // model key → { options, error, loading }
 let flWant = load('fxLayout.modes', {});   // model key → the personality to set on a drop (0: don't change)
 let flFilter = 0;            // cards: only this universe (0: all)
-let flHidePlaced = load('fxLayout.hidePlaced', false) === true;
+let flHidePlaced = load('fxLayout.hideMatched', true) !== false;   // cards: leave out fixtures that are placed and on their square's address
 let flIdentify = load('fxLayout.identify', true) !== false;
 let flRoute = load('fxLayout.route', false) === true;
 let flBusy = '';             // what is being saved or sent, '' when nothing
 let flIdentOn = null;        // the fixture this page has identifying: { key, url }
 let flDrag = null, flBox = null, flHtml = null;
+let flU = FL_CELL;           // the size of one grid cell on screen: smaller on a layout that has fixtures with cells
+let flZoom = Math.min(2, Math.max(0.05, Number(load('fxLayout.zoom', 1)) || 1));   // the grid's zoom: − / + / FIT, a pinch, or ctrl and the wheel
+let flCtlGroup = load('fxLayout.ctlGroup', false) === true;   // control cells: gathered in one strip, not drawn at each fixture
+let flCellView = load('fxLayout.cells', true) !== false;   // draw a fixture with cells as its cells, not as one block
+
+// A square is one grid cell, or for a fixture with cells (a panel's zones, a batten's
+// pixels) a block w cells wide and h high holding them.
+const flW = s => s.w || 1, flH = s => s.h || 1;
+const flHasCells = l => !!l && l.squares.some(s => flW(s) * flH(s) > 1);
+// A fixture's cells that have a place in its block, and its control cells (the console's cell for the whole fixture), which do not.
+const flPix = s => (s.cells || []).filter(c => !c.control), flCtl = s => (s.cells || []).filter(c => c.control);
+const flHasCtl = l => !!l && l.squares.some(s => flCtl(s).length);
+const flCovers = (s, x, y) => x >= s.x && y >= s.y && x < s.x + flW(s) && y < s.y + flH(s);
+function flTaken(squares) {
+  const t = new Set();
+  for (const s of squares) for (let y = 0; y < flH(s); y++) for (let x = 0; x < flW(s); x++) t.add(`${s.x + x},${s.y + y}`);
+  return t;
+}
+// Profiles imported from GDTF files that say how the fixture's cells are laid out (sACN control keeps them).
+function flCellProfiles() { return typeof so !== 'undefined' && so && so.profiles ? so.profiles.filter(p => p.cells && p.cells.length > 1) : []; }
 
 function flNote(t) { flEls.note.textContent = '› ' + t; }
 async function flCall(url, method = 'GET', body) {
@@ -187,29 +207,53 @@ async function flPlace(x, s) {
 }
 async function flUnlink(s) {
   delete flStatus[flSqKey(s)];
+  if (flPlaced[flSqKey(s)]) flNoAuto.add(`${flSqKey(s)}|${flPlaced[flSqKey(s)]}`);
   try { flTake(await flCall('/api/fixture-layouts/place', 'POST', { universe: s.universe, address: s.address, uid: '' })); flNote(`Universe ${s.universe}, address ${s.address} is empty again. Nothing was sent to the fixture.`); }
   catch (e) { flNote('Not unlinked: ' + e.message); }
   flSqPick = '';
   renderFxLayout(true);
 }
-// Link fixtures already on the right address: an empty square takes the one fixture read on its universe and address.
-async function flLinkMatching() {
-  const l = flLayout(), all = flFixtures();
-  if (!l || flBusy) return;
-  const placed = new Set(Object.values(flPlaced));
-  flBusy = 'Linking…'; renderFxLayout(true);
-  let n = 0;
+// Matching: a fixture that RDM already shows on a square's universe and address is that
+// square's fixture. An empty square takes it when exactly one unplaced fixture is there,
+// on any layout. AUTO MATCH does this by itself after each read and each change to a
+// layout, so only the fixtures that are not yet on a planned address are left to place;
+// LINK MATCHING does it once. Nothing is sent to any fixture. A square the operator
+// unlinked is left alone by AUTO MATCH until the page is reloaded.
+const flNoAuto = new Set();        // 'universe.address|UID' pairs unlinked by hand
+function flMatches(auto) {
+  const all = flFixtures(), placed = new Set(Object.values(flPlaced)), at = new Map();
+  for (const x of all) {
+    if (placed.has(x.f.uid) || !x.universe || x.f.start == null) continue;
+    const k = `${x.universe}.${x.f.start}`;
+    at.set(k, at.has(k) ? null : x);          // two fixtures on one address: neither is matched
+  }
+  const out = [], seen = new Set();
+  for (const l of flLayouts) for (const s of l.squares) {
+    const k = flSqKey(s), x = at.get(k);
+    if (!x || seen.has(k) || flPlaced[k] || (auto && flNoAuto.has(`${k}|${x.f.uid}`))) continue;
+    seen.add(k);
+    out.push({ universe: s.universe, address: s.address, uid: x.f.uid });
+  }
+  return out;
+}
+async function flLinkMatching(auto) {
+  const places = flMatches(auto);
+  if (flBusy || !places.length) return;
+  flBusy = 'Matching…'; renderFxLayout(true);
   try {
-    for (const s of l.squares) {
-      if (flPlaced[flSqKey(s)]) continue;
-      const hit = all.filter(x => x.universe === s.universe && x.f.start === s.address && !placed.has(x.f.uid));
-      if (hit.length !== 1) continue;
-      flTake(await flCall('/api/fixture-layouts/place', 'POST', { universe: s.universe, address: s.address, uid: hit[0].f.uid }));
-      placed.add(hit[0].f.uid); n++;
-    }
-    flNote(`Linked ${n} fixture${n === 1 ? '' : 's'} already on a square's universe and address. Nothing was sent.`);
-  } catch (e) { flNote(`Linked ${n}, then stopped: ${e.message}`); }
+    flTake(await flCall('/api/fixture-layouts/place', 'POST', { places }));
+    flNote(`${auto ? 'Auto match: ' : ''}${places.length} fixture${places.length === 1 ? ' is' : 's are'} already on a square's universe and address, and now placed there. Nothing was sent.`);
+  } catch (e) { flNote(`Not matched: ${e.message}`); }
   flBusy = ''; renderFxLayout(true);
+}
+let flAutoMatch = load('fxLayout.auto', true) !== false, flAutoSeen = '';
+// Runs AUTO MATCH when the fixtures read or the layouts have changed since it last looked.
+function flAutoCheck(all) {
+  if (!flAutoMatch || flBusy || (typeof fixturesReading !== 'undefined' && fixturesReading)) return;
+  const sig = all.map(x => `${x.f.uid}@${x.universe}.${x.f.start}`).join(' ') + '|' + flLayouts.map(l => l.squares.length + ':' + l.squares.map(flSqKey).join(',')).join(';') + '|' + Object.keys(flPlaced).length;
+  if (sig === flAutoSeen) return;
+  flAutoSeen = sig;
+  if (flMatches(true).length) flLinkMatching(true);
 }
 
 // ── Mode on drop ────────────────────────────────────────────────────────────
@@ -236,46 +280,97 @@ function flModeBar(all) {
 function flCards(all, byUid, l) {
   const where = new Map(Object.entries(flPlaced).map(([k, uid]) => [uid, k]));
   const unis = [...new Set(all.map(x => x.universe))].sort((a, b) => a - b);
-  const shown = all.filter(x => (!flFilter || x.universe === flFilter) && !(flHidePlaced && where.has(x.f.uid)));
+  const done = x => where.get(x.f.uid) === `${x.universe}.${x.f.start}`;       // placed, and on that square's universe and address
+  const shown = all.filter(x => (!flFilter || x.universe === flFilter) && !(flHidePlaced && done(x)));
   const chip = (u, label) => `<button type="button" class="sel-chip${flFilter === u ? ' on' : ''}" data-fl-act="filter" data-u="${u}">${label}</button>`;
   const cards = shown.map(x => {
     const at = where.get(x.f.uid), want = flWant[flModelKey(x.f)] || 0, wrong = want && x.f.personality !== want;
-    const cls = ['fl-card', at ? 'placed' : '', wrong ? 'wrong' : '', flPick === x.key ? 'picked' : '', x.f.identify ? 'ident' : ''].filter(Boolean).join(' ');
+    const cls = ['fl-card', at ? (done(x) ? 'placed' : 'off') : '', wrong ? 'wrong' : '', flPick === x.key ? 'picked' : '', x.f.identify ? 'ident' : ''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-fl-card="${esc(x.key)}" title="${esc(`${x.f.manufacturer || ''} ${x.f.model || ''} · UID ${x.f.uid} · ${x.n.name} port ${x.p.port}${at ? ` · placed on universe ${at.replace('.', ', address ')}` : ''}${wrong ? ` · not in the Mode on drop mode` : ''} · tap, then tap its square; or drag it there`)}">
       <b>${x.universe || '?'} · ${x.f.start ?? '—'}</b><span>${esc(flName(x))}</span>
       <small>${esc(x.f.model || '')}${x.f.personalityName ? ' · ' + esc(x.f.personalityName) : x.f.personality ? ` · mode ${x.f.personality}` : ''}</small>
-      <small class="fl-card-at">${at ? '✓ ' + esc(at) : 'not placed'}</small></div>`;
+      <small class="fl-card-at">${at ? (done(x) ? '✓ ' : '≠ placed on ') + esc(at) : 'not placed'}</small></div>`;
   }).join('');
-  return `<div class="fl-side"><div class="fl-side-head">${all.length} fixture${all.length === 1 ? '' : 's'} read · ${all.filter(x => where.has(x.f.uid)).length} placed</div>
+  return `<div class="fl-side"><div class="fl-side-head">${all.length} fixture${all.length === 1 ? '' : 's'} read · ${all.filter(done).length} matched · ${all.filter(x => !done(x)).length} to do</div>
     <div class="fl-filter">${chip(0, 'All')}${unis.map(u => chip(u, 'U' + (u || '?'))).join('')}
-      <button type="button" class="sel-chip${flHidePlaced ? ' on' : ''}" data-fl-act="hide-placed" title="Leave the placed fixtures out of this list">${flHidePlaced ? '☑' : '☐'} Hide placed</button></div>
-    <div class="fl-cards">${cards || `<div class="fx-note">${all.length ? 'None to show: every fixture here is placed, or on another universe.' : 'No fixtures read yet. Press Read fixtures; a port needs RDM on (Fixtures › By universe, or the node\'s RDM tab).'}</div>`}</div></div>`;
+      <button type="button" class="sel-chip${flHidePlaced ? ' on' : ''}" data-fl-act="hide-placed" title="Leave out the fixtures that are placed and on their square's address, so the list is what is still to do">${flHidePlaced ? '☑' : '☐'} Hide matched</button></div>
+    <div class="fl-cards">${cards || `<div class="fx-note">${all.length ? 'None to show: every fixture here is on its square\'s address, or on another universe.' : 'No fixtures read yet. Press Read fixtures; a port needs RDM on (Fixtures › By universe, or the node\'s RDM tab).'}</div>`}</div></div>`;
 }
 
 function flGrid(l, byUid) {
   const unis = [...new Set(l.squares.map(s => s.universe))].sort((a, b) => a - b);
-  const cols = Math.min(flCols, Math.max(12, ...l.squares.map(s => s.x + (flEdit ? 4 : 2)))), rows = Math.min(flRows, Math.max(6, ...l.squares.map(s => s.y + (flEdit ? 4 : 2))));
+  const U = flU = flHasCells(l) ? 36 : FL_CELL, pad = flEdit ? 4 : 2, cellView = flCellView && U !== FL_CELL;
+  const cols = Math.min(flCols, Math.max(Math.ceil(816 / U), ...l.squares.map(s => s.x + flW(s) + pad))), rows = Math.min(flRows, Math.max(Math.ceil(408 / U), ...l.squares.map(s => s.y + flH(s) + pad)));
   const picked = flPick && flFixtures().find(x => x.key === flPick);
   const sq = l.squares.map(s => {
     const k = flSqKey(s), st = flEdit ? { state: 'plan', text: '' } : flSquareState(s, byUid), sel = flEdit && flSel.indexOf(`${s.x},${s.y}`) + 1;
-    const cls = ['fl-sq', st.state, sel ? 'sel' : '', flSqPick === k ? 'picked' : '', st.x && st.x.f.identify ? 'ident' : '', !flEdit && picked && !flPlaced[k] ? 'target' : ''].filter(Boolean).join(' ');
+    const w = flW(s), h = flH(s), pix = flPix(s), ctl = flCtl(s), asCells = cellView && pix.length, c = flColour(s.universe, unis);
+    const cls = ['fl-sq', st.state, sel ? 'sel' : '', flSqPick === k ? 'picked' : '', st.x && st.x.f.identify ? 'ident' : '', !flEdit && picked && !flPlaced[k] ? 'target' : '', asCells ? 'cells' : '', U < FL_CELL && w * h === 1 ? 'tiny' : ''].filter(Boolean).join(' ');
     const sub = st.x ? flName(st.x) : s.label || (flPlaced[k] && !flEdit ? flPlaced[k] : s.footprint ? s.footprint + ' ch' : '');
-    const title = `Universe ${s.universe}, address ${s.address}${s.footprint ? `, ${s.footprint} channels` : ''}${s.label ? ' · ' + s.label : ''}${st.text ? ' · ' + st.text : ''}${flEdit ? ' · tap to select, drag to move' : picked ? ` · tap to put ${flName(picked)} here` : flPlaced[k] ? ' · tap to identify its fixture' : ' · tap a fixture card, then here'}`;
-    return `<div class="${cls}" data-fl-sq="${esc(k)}" data-x="${s.x}" data-y="${s.y}" style="left:${s.x * FL_CELL}px;top:${s.y * FL_CELL}px" title="${esc(title)}">
-      <span class="fl-u" style="color:${flColour(s.universe, unis)}">U${s.universe}</span>${sel ? `<span class="fl-n">${sel}</span>` : ''}
-      <b>${s.address}</b><span class="fl-sub">${esc(sub)}</span>${st.state === 'busy' ? '<i class="spin">…</i>' : ''}</div>`;
+    const title = `Universe ${s.universe}, address ${s.address}${s.footprint ? `, ${s.footprint} channels` : ''}${pix.length ? `, ${pix.length} cells` : ''}${ctl.length ? ' and a control cell' : ''}${s.label ? ' · ' + s.label : ''}${st.text ? ' · ' + st.text : ''}${flEdit ? ' · tap to select, drag to move' : picked ? ` · tap to put ${flName(picked)} here` : flPlaced[k] ? ' · tap to identify its fixture' : ' · tap a fixture card, then here'}`;
+    const inner = asCells
+      ? `<span class="fl-badge" style="color:${c}">U${s.universe}·${s.address}${sel ? ` <em>${sel}</em>` : ''}</span>${pix.map(p => `<i class="fl-px${p.n === 1 ? ' first' : ''}" style="left:${p.x * U + 2}px;top:${p.y * U + 2}px;width:${U - 12}px;height:${U - 12}px">${p.n}</i>`).join('')}${flCtlGroup ? '' : ctl.map((p, i) => `<i class="fl-px ctl" style="left:${Math.max(1, Math.floor(w / 2)) * U - 12 + i * 20}px;top:${h > 1 ? Math.floor(h / 2) * U - 12 : h * U - 18}px" title="Control cell ${p.n}: the whole fixture">${p.n}</i>`).join('')}`
+      : `<span class="fl-u" style="color:${c}">U${s.universe}</span>${sel ? `<span class="fl-n">${sel}</span>` : ''}<b>${s.address}</b><span class="fl-sub">${esc(sub)}</span>`;
+    return `<div class="${cls}" data-fl-sq="${esc(k)}" data-x="${s.x}" data-y="${s.y}" style="left:${s.x * U}px;top:${s.y * U}px;width:${w * U - 6}px;height:${h * U - 6}px" title="${esc(title)}">${inner}${st.state === 'busy' ? '<i class="spin">…</i>' : ''}</div>`;
   }).join('');
   let route = '';
   if (flRoute) {
     const lines = unis.map(u => {
       const seq = l.squares.filter(s => s.universe === u).sort((a, b) => a.address - b.address);
       if (seq.length < 2) return '';
-      const pt = s => [s.x * FL_CELL + FL_CELL / 2, s.y * FL_CELL + FL_CELL / 2], [sx, sy] = pt(seq[0]), [ex, ey] = pt(seq[seq.length - 1]), c = flColour(u, unis);
+      const pt = s => [(s.x + flW(s) / 2) * U, (s.y + flH(s) / 2) * U], [sx, sy] = pt(seq[0]), [ex, ey] = pt(seq[seq.length - 1]), c = flColour(u, unis);
       return `<g stroke="${c}" fill="${c}"><polyline points="${seq.map(s => pt(s).join(',')).join(' ')}"/><circle cx="${sx}" cy="${sy}" r="6"/><rect x="${ex - 5}" y="${ey - 5}" width="10" height="10"/></g>`;
     }).join('');
-    route = `<svg class="fl-route" width="${cols * FL_CELL}" height="${rows * FL_CELL}">${lines}</svg>`;
+    route = `<svg class="fl-route" width="${cols * U}" height="${rows * U}">${lines}</svg>`;
   }
-  return `<div class="fl-scroll"><div class="fl-grid${flEdit ? ' editing' : ''}" style="width:${cols * FL_CELL}px;height:${rows * FL_CELL}px;background-size:${FL_CELL}px ${FL_CELL}px">${route}${sq}</div></div>`;
+  return `<div class="fl-scroll"><div class="fl-grid${flEdit ? ' editing' : ''}" style="width:${cols * U}px;height:${rows * U}px;background-size:${U}px ${U}px;zoom:${flZoom}">${route}${sq}</div></div>`;
+}
+// Zoom: the grid is drawn at flZoom times its size. FIT shows every square at once.
+function flZoomChips() {
+  return `<span class="fl-zoom"><button type="button" class="sel-chip" data-fl-act="zoom-out" ${flZoom <= 0.05 ? 'disabled' : ''} title="Zoom out (or pinch, or ctrl and the wheel)">−</button><button type="button" class="sel-chip" data-fl-act="zoom-1" title="Back to full size">${Math.round(flZoom * 100)}%</button><button type="button" class="sel-chip" data-fl-act="zoom-in" ${flZoom >= 2 ? 'disabled' : ''} title="Zoom in">＋</button><button type="button" class="sel-chip" data-fl-act="zoom-fit" title="Show the whole layout">FIT</button></span>`;
+}
+function flSetZoom(z, at) {
+  z = Math.min(2, Math.max(0.05, Math.round(z * 100) / 100));
+  if (z === flZoom) return;
+  const sc = flEls.body.querySelector('.fl-scroll'), old = flZoom;
+  // Keep the point under the pointer (or the middle of the view) where it is.
+  const r = sc && sc.getBoundingClientRect(), ax = sc ? (at ? at.clientX - r.left : sc.clientWidth / 2) : 0, ay = sc ? (at ? at.clientY - r.top : sc.clientHeight / 2) : 0;
+  const cx = sc ? (sc.scrollLeft + ax) / old : 0, cy = sc ? (sc.scrollTop + ay) / old : 0;
+  flZoom = z; save('fxLayout.zoom', z);
+  renderFxLayout(true);
+  const now = flEls.body.querySelector('.fl-scroll');
+  if (now) { now.scrollLeft = cx * z - ax; now.scrollTop = cy * z - ay; }
+}
+function flZoomFit() {
+  const l = flLayout(), sc = flEls.body.querySelector('.fl-scroll');
+  if (!l || !l.squares.length || !sc) return;
+  const x0 = Math.min(...l.squares.map(s => s.x)), y0 = Math.min(...l.squares.map(s => s.y)), x1 = Math.max(...l.squares.map(s => s.x + flW(s))), y1 = Math.max(...l.squares.map(s => s.y + flH(s)));
+  const z = Math.min(2, Math.max(0.05, Math.floor(Math.min((sc.clientWidth - 16) / ((x1 - x0) * flU), (Math.max(sc.clientHeight, 360) - 16) / ((y1 - y0) * flU)) * 100) / 100));
+  flZoom = z; save('fxLayout.zoom', z);
+  renderFxLayout(true);
+  const now = flEls.body.querySelector('.fl-scroll');
+  if (now) { now.scrollLeft = x0 * flU * z - 8; now.scrollTop = y0 * flU * z - 8; }
+}
+flEls.body.addEventListener('wheel', ev => {
+  if (!ev.ctrlKey && !ev.metaKey) return;          // a trackpad pinch arrives as ctrl and the wheel
+  if (!ev.target.closest('.fl-scroll')) return;
+  ev.preventDefault();
+  flSetZoom(flZoom * Math.exp(-ev.deltaY / 200), ev);
+}, { passive: false });
+// CONTROLS GROUPED: every fixture's control cell in one strip over the drawing, as a console piles them, in
+// universe and address order. A tap on one is a tap on its fixture's square.
+function flCtlStrip(l, byUid) {
+  if (!flCtlGroup || !flHasCtl(l)) return '';
+  const unis = [...new Set(l.squares.map(s => s.universe))].sort((a, b) => a - b);
+  return `<div class="fl-ctl-group"><span class="muted" title="Each fixture's control cell (the console's cell for the whole fixture). Tap one as you would its square.">Control cells</span>${l.squares.filter(s => flCtl(s).length).sort((a, b) => a.universe - b.universe || a.address - b.address).map(s => {
+    const k = flSqKey(s), st = flEdit ? { state: 'plan' } : flSquareState(s, byUid);
+    return `<button type="button" class="fl-ctl-chip ${st.state}${flSqPick === k ? ' picked' : ''}" data-fl-sq="${esc(k)}" style="border-left-color:${flColour(s.universe, unis)}" title="Control cell ${flCtl(s).map(c => c.n).join(', ')} of universe ${s.universe}, address ${s.address}${st.text ? ' · ' + esc(st.text) : ''}">${s.universe}·${s.address}</button>`;
+  }).join('')}</div>`;
+}
+// The two ways to draw fixtures that have cells: each as one block, or as its cells.
+function flViewChips(l) {
+  const has = flHasCells(l), off = has ? '' : 'disabled title="No fixture on this layout has cells: add them with GRID… or CELLS… in EDIT LAYOUT, or import a grandMA2 layout that has them"';
+  return `<button type="button" class="sel-chip${!flCellView || !has ? ' on' : ''}" data-fl-act="view-fx" ${off || 'title="Draw each fixture as one block with its universe and address"'}>BY FIXTURE</button><button type="button" class="sel-chip${flCellView && has ? ' on' : ''}" data-fl-act="view-cell" ${off || 'title="Draw each fixture as its cells, numbered in the fixture\'s own order"'}>BY CELL</button><button type="button" class="sel-chip${flCtlGroup && flHasCtl(l) ? ' on' : ''}" data-fl-act="ctl-group" ${flHasCtl(l) ? 'title="Gather every fixture\'s control cell in one strip over the drawing, instead of drawing each at its fixture"' : 'disabled title="No fixture on this layout has a control cell: a grandMA2 layout import brings them"'}>${flCtlGroup && flHasCtl(l) ? '☑' : '☐'} CONTROLS GROUPED</button>`;
 }
 
 const flIn = (name, value, extra = '') => `<input data-fl-in="${name}" value="${esc(value ?? '')}" ${extra}>`;
@@ -313,19 +408,48 @@ function flFormCheck(f) {
   if (f.footprint !== '' && f.footprint != null && !int(f.footprint, 1, 512)) return 'Channels each: 1 to 512';
   return '';
 }
+// The cells a form asks for: a GDTF profile's own layout, or so many across and down
+// numbered along the rows from a corner. { w, h, cells, footprint } or { bad }.
+function flCellSpec(f) {
+  const prof = f.profile && flCellProfiles().find(p => p.name === f.profile);
+  if (prof) return { w: Math.max(...prof.cells.map(c => c.x)) + 1, h: Math.max(...prof.cells.map(c => c.y)) + 1, footprint: prof.channels.length, cells: prof.cells.map(c => ({ x: c.x, y: c.y, n: c.n, channel: c.channel || 0 })) };
+  const w = Number(f.cw), h = Number(f.ch);
+  if (!(Number.isInteger(w) && Number.isInteger(h) && w >= 1 && h >= 1 && w <= 64 && h <= 64 && w * h <= 256)) return { bad: 'Cells: up to 64 a side and 256 in all' };
+  const all = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) all.push({ x, y });
+  return { w, h, cells: w * h > 1 ? flOrder(all, 'rows', f.cellCorner || 'tl').map((c, i) => ({ x: c.x, y: c.y, n: i + 1 })) : [] };
+}
+function flCellFields(f) {
+  const profs = flCellProfiles();
+  return `${profs.length ? `<select data-fl-in="profile" title="Take the cells, their order and the channel count from a fixture profile imported from a GDTF file"><option value="">Cells by hand</option>${profs.map(p => `<option value="${esc(p.name)}" ${p.name === f.profile ? 'selected' : ''}>${esc(p.name)} (${p.cells.length} cells)</option>`).join('')}</select>` : ''}
+    ${f.profile ? '' : `<label title="How many cells each fixture has across and down; 1 × 1 for a fixture that is one light">cells ${flNum('cw', f.cw, 1, 64)} × ${flNum('ch', f.ch, 1, 64)}</label>${Number(f.cw) * Number(f.ch) > 1 ? `<label>cell 1 ${flPickOne('cellCorner', [['tl', 'top left'], ['tr', 'top right'], ['bl', 'bottom left'], ['br', 'bottom right']], f.cellCorner)}</label>` : ''}`}`;
+}
 function flGridPlan(l, f) {
   let bad = flFormCheck(f);
-  const cols = Number(f.cols), rows = Number(f.rows);
+  const cols = Number(f.cols), rows = Number(f.rows), spec = flCellSpec(f);
   if (!bad && !(Number.isInteger(cols) && cols >= 1 && cols <= flCols && Number.isInteger(rows) && rows >= 1 && rows <= flRows)) bad = `Columns and rows: 1 to ${flCols}`;
-  if (!bad && !Number(f.footprint)) bad = 'Say how many channels each fixture takes';
+  if (!bad && spec.bad) bad = spec.bad;
+  if (!bad && !spec.footprint && !Number(f.footprint)) bad = 'Say how many channels each fixture takes';
   if (bad) return { bad };
-  // Under everything on the layout, with one empty row between.
-  const top = l.squares.length ? Math.max(...l.squares.map(s => s.y)) + 2 : 0;
-  if (top + rows > flRows) return { bad: 'There is no room under the squares already on the layout' };
+  // Under everything on the layout, with one empty row between; fixtures with cells get a cell's gap between them.
+  const gap = spec.w * spec.h > 1 ? 1 : 0, top = l.squares.length ? Math.max(...l.squares.map(s => s.y + flH(s))) + 1 : 0;
+  if (top + rows * (spec.h + gap) - gap > flRows || cols * (spec.w + gap) - gap > flCols) return { bad: 'That does not fit on the layout under the squares already there' };
   const cells = [];
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) cells.push({ x, y: top + y });
-  const squares = flNumber(flOrder(cells, f.order, f.corner), f);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) cells.push({ x, y });
+  const squares = flNumber(flOrder(cells, f.order, f.corner), spec.footprint ? { ...f, footprint: spec.footprint } : f)
+    .map(s => ({ ...s, x: s.x * (spec.w + gap), y: top + s.y * (spec.h + gap), w: spec.w, h: spec.h, cells: spec.cells }));
   return { squares };
+}
+// CELLS…: give the selected squares cells (or take them away with 1 × 1).
+function flCellsPlan(l, f) {
+  const spec = flCellSpec(f);
+  if (spec.bad) return { bad: spec.bad };
+  const sel = new Set(flSel);
+  if (!sel.size) return { bad: 'Select the squares first' };
+  const squares = l.squares.map(s => sel.has(`${s.x},${s.y}`) ? { ...s, w: spec.w, h: spec.h, cells: [...spec.cells, ...(spec.cells.length ? flCtl(s) : [])], footprint: spec.footprint || s.footprint } : s);
+  if (flTaken(squares).size !== squares.reduce((n, s) => n + flW(s) * flH(s), 0)) return { bad: 'There is no room: at that size a fixture would sit on its neighbour. Move them apart first.' };
+  if (squares.some(s => s.x + flW(s) > flCols || s.y + flH(s) > flRows)) return { bad: 'At that size a fixture would run off the layout' };
+  return { squares, n: sel.size, spec };
 }
 function flRenumberPlan(l, f) {
   const bad = flFormCheck(f);
@@ -350,14 +474,19 @@ function flFormHtml(l) {
   else if (f.kind === 'delete') h = `<span class="fx-warn">Delete the layout “${esc(l.name)}” and its ${l.squares.length} square${l.squares.length === 1 ? '' : 's'}? Nothing is sent to any fixture, and which fixture is on which address is kept.</span>${go('DELETE LAYOUT', '', 'btn-danger')}`;
   else if (f.kind === 'import') h = `<label>Import “${esc(f.file)}” as ${flIn('name', f.name, 'maxlength="60" size="24"')}</label>
       <label title="A grandMA2 fixture number is universe × this + address: 2033 is universe 2, address 33">fixture number = universe × ${flNum('mult', f.mult, 513, 100000)} + address</label>
+      <label title="How many channels each fixture takes, when you know it: the file does not say">${flNum('footprint', f.footprint, 1, 512, 'placeholder="?"')} ch each</label>
       <span id="fl-form-plan">${flImportText(f)}</span>${go('IMPORT', flImportPlan(f).bad)}`;
-  else {
+  else if (f.kind === 'cells') {
+    const p = flCellsPlan(l, f);
+    h = `<b>Cells of ${flSel.length} selected</b>${flCellFields(f)}<span id="fl-form-plan">${p.bad ? `<span class="fx-warn">${esc(p.bad)}</span>` : `<span class="muted">${p.spec.cells.length ? `${p.spec.cells.length} cells each, ${p.spec.w} × ${p.spec.h}` : 'One light each, no cells'}${p.spec.footprint ? `, ${p.spec.footprint} channels` : ''}</span>`}</span>${go('SET CELLS', p.bad)}`;
+  } else {
     const grid = f.kind === 'grid', p = grid ? flGridPlan(l, f) : flRenumberPlan(l, f);
     h = `<b>${grid ? 'Grid' : `Renumber ${flSel.length} selected`}</b>
       ${grid ? `<label>${flNum('cols', f.cols, 1, flCols)} across</label><label>${flNum('rows', f.rows, 1, flRows)} down</label>` : ''}
       <label>from universe ${flNum('universe', f.universe, 1, 63999)}</label><label>address ${flNum('address', f.address, 1, 512)}</label>
-      <label title="${grid ? 'The channels each fixture takes' : 'Empty: each square keeps its own channel count'}">${flNum('footprint', f.footprint, 1, 512, grid ? '' : 'placeholder="keep"')} ch each</label>
+      ${grid && f.profile ? '' : `<label title="${grid ? 'The channels each fixture takes' : 'Empty: each square keeps its own channel count'}">${flNum('footprint', f.footprint, 1, 512, grid ? '' : 'placeholder="keep"')} ch each</label>`}
       ${flPickOne('order', grid ? FL_ORDERS : [['selected', 'As selected'], ...FL_ORDERS], f.order)}${f.order === 'selected' ? '' : flPickOne('corner', FL_CORNERS, f.corner)}
+      ${grid ? flCellFields(f) : ''}
       <span id="fl-form-plan">${flPlanText(p)}</span>${go(grid ? 'ADD GRID' : 'RENUMBER', p.bad)}`;
   }
   return `<div class="fl-form">${h}</div>`;
@@ -369,6 +498,7 @@ function renderFxLayout(force) {
   const l = flLayout(), all = flFixtures(), byUid = new Map(all.map(x => [x.f.uid, x]));
   if (flPick && !all.some(x => x.key === flPick)) flPick = '';
   if (!flEdit) flLoadModes(all);
+  flAutoCheck(all);
   const reading = typeof fixturesReading !== 'undefined' && fixturesReading, bz = flBusy ? `disabled title="${esc(flBusy)}"` : '';
   flEls.status.textContent = l ? `— ${l.squares.length} square${l.squares.length === 1 ? '' : 's'}, ${l.squares.filter(s => flPlaced[flSqKey(s)]).length} placed` : '';
   const tabs = `<div class="fl-tabs">${flLayouts.map(o => `<button class="uni-chip${o.id === flId ? ' active' : ''}" data-fl-layout="${esc(o.id)}">${esc(o.name)} <small>${o.squares.length}</small></button>`).join('')}
@@ -382,29 +512,30 @@ function renderFxLayout(force) {
     body = `<div class="fl-bar"><button class="btn btn-small btn-primary" data-fl-act="edit" title="Back to placing fixtures">✓ DONE EDITING</button>
       <button class="btn btn-small" data-fl-act="grid" ${bz} title="Add rows × columns of squares, numbered in the order the cable runs">▦ GRID…</button>
       <button class="btn btn-small" data-fl-act="renumber" ${bz || (n ? 'title="Give the selected squares new universes and addresses, in the order selected or by where they are"' : 'disabled title="Select squares first"')}># RENUMBER ${n}…</button>
+      <button class="btn btn-small" data-fl-act="cells" ${bz || (n ? 'title="Say how many cells the selected fixtures have and how they are numbered, by hand or from a GDTF profile"' : 'disabled title="Select squares first"')}>▦ CELLS ${n}…</button>
       <button class="btn btn-small btn-danger" data-fl-act="del-sq" ${bz || (n ? 'title="Delete the selected squares at once. Nothing is sent to any fixture."' : 'disabled title="Select squares first"')}>DELETE ${n}</button>
       <button type="button" class="sel-chip" data-fl-act="sel-all" ${l.squares.length ? '' : 'disabled'}>${n && n === l.squares.length ? '☑' : '☐'} All</button>
       <span class="fl-next muted" title="A tap on an empty cell adds one square with this universe, address and channel count, and the address moves on">Tap an empty cell to add: U ${flNum('next-universe', flNext.universe, 1, 63999)} A ${flNum('next-address', flNext.address, 1, 512)} ${flNum('next-footprint', flNext.footprint, 1, 512)} ch</span>
-      <button type="button" class="sel-chip${flRoute ? ' on' : ''}" data-fl-act="route">${flRoute ? '☑' : '☐'} ROUTING</button></div>
-      ${flFormHtml(l)}${flGrid(l, byUid)}`;
+      <button type="button" class="sel-chip${flRoute ? ' on' : ''}" data-fl-act="route">${flRoute ? '☑' : '☐'} ROUTING</button>${flViewChips(l)}${flZoomChips()}</div>
+      ${flFormHtml(l)}${flCtlStrip(l, byUid)}${flGrid(l, byUid)}`;
   } else {
     const sqp = flSqPick && l.squares.find(s => flSqKey(s) === flSqPick), st = sqp && flSquareState(sqp, byUid);
     const picked = flPick && all.find(x => x.key === flPick);
-    const free = l.squares.filter(s => !flPlaced[flSqKey(s)]), placedUids = new Set(Object.values(flPlaced));
-    const matching = free.filter(s => all.filter(x => x.universe === s.universe && x.f.start === s.address && !placedUids.has(x.f.uid)).length === 1).length;
+    const matching = flMatches(false).length;
     body = `<div class="fl-bar">
       <button class="btn btn-small" data-fl-act="read" ${reading ? 'disabled title="Reading…"' : bz || 'title="Ask every node for the fixtures on its ports with RDM on (changes nothing)"'}>${reading ? 'Reading…' : '⟳ Read fixtures'}</button>
       <button class="btn btn-small" data-fl-act="edit" ${bz} title="Add, move, renumber and delete squares">✎ EDIT LAYOUT</button>
-      <button class="btn btn-small" data-fl-act="link" ${bz || (matching ? `title="Mark the ${matching} fixture${matching === 1 ? '' : 's'} already on an empty square's universe and address as placed there. Nothing is sent."` : 'disabled title="No unplaced fixture is already on an empty square\'s address"')}>LINK MATCHING ${matching}</button>
+      <button type="button" class="sel-chip${flAutoMatch ? ' on' : ''}" data-fl-act="auto" title="After each read, place every fixture that is already on a square's universe and address by itself, so only the ones still to address are left. Nothing is sent.">${flAutoMatch ? '☑' : '☐'} AUTO MATCH</button>
+      <button class="btn btn-small" data-fl-act="link" ${bz || (matching ? `title="Place the ${matching} fixture${matching === 1 ? '' : 's'} already on an empty square's universe and address there. Nothing is sent."` : 'disabled title="No unplaced fixture is already on an empty square\'s address"')}>LINK MATCHING ${matching}</button>
       <button type="button" class="sel-chip${flIdentify ? ' on' : ''}" data-fl-act="identify" title="A picked card, and a placed square you tap, identifies its fixture">${flIdentify ? '☑' : '☐'} IDENTIFY ON SELECT</button>
-      <button type="button" class="sel-chip${flRoute ? ' on' : ''}" data-fl-act="route" title="Draw each universe's DMX cable through its squares in address order, from ● to ■">${flRoute ? '☑' : '☐'} ROUTING</button>
+      <button type="button" class="sel-chip${flRoute ? ' on' : ''}" data-fl-act="route" title="Draw each universe's DMX cable through its squares in address order, from ● to ■">${flRoute ? '☑' : '☐'} ROUTING</button>${flViewChips(l)}${flZoomChips()}
       <button class="btn btn-small" data-fl-act="plan" ${l.squares.length ? 'title="Show this layout as a plan to print or save as a PDF: the drawing, and a table of every square"' : 'disabled title="This layout has no squares yet"'}>⎙ PRINT PLAN</button></div>
       ${flModeBar(all)}${flFormHtml(l)}
       ${picked ? `<div class="banner info fl-placing">Placing <b>${esc(flName(picked))}</b> (universe ${picked.universe || '?'}, address ${picked.f.start ?? '—'}): tap the square where it hangs. <button class="btn btn-small" data-fl-act="unpick">Cancel</button></div>` : ''}
       ${sqp && st ? `<div class="fl-sqinfo"><b>U${sqp.universe} · ${sqp.address}</b> <span class="${st.state === 'ok' ? 'fl-ok' : st.state === 'empty' || st.state === 'away' ? 'muted' : 'fx-warn'}">${esc(st.text)}</span>
         <button class="btn btn-small" data-fl-act="resend" ${bz || (st.x ? 'title="Send this square\'s address (and the Mode on drop mode) to the fixture again"' : 'disabled title="The fixture placed here was not found by this read"')}>SEND AGAIN</button>
         <button class="btn btn-small" data-fl-act="unlink" ${bz} title="Take the fixture off this square at once. Nothing is sent to it.">UNLINK</button></div>` : ''}
-      <div class="fl-work">${flCards(all, byUid, l)}${l.squares.length ? flGrid(l, byUid) : '<div class="empty-state">This layout has no squares yet. Press <strong>EDIT LAYOUT</strong>, then <strong>GRID…</strong>.</div>'}</div>`;
+      ${flCtlStrip(l, byUid)}<div class="fl-work">${flCards(all, byUid, l)}${l.squares.length ? flGrid(l, byUid) : '<div class="empty-state">This layout has no squares yet. Press <strong>EDIT LAYOUT</strong>, then <strong>GRID…</strong>.</div>'}</div>`;
   }
   const html = tabs + body;
   if (html === flHtml) return;
@@ -428,38 +559,61 @@ function flParseMa2(text) {
     const sub = el.hasAttribute('fix_id') ? el : [...el.getElementsByTagName('*')].find(e => e.hasAttribute('fix_id'));
     const id = sub ? parseInt(sub.getAttribute('fix_id'), 10) : NaN;
     const size = n => { const v = parseFloat(el.getAttribute(n)); return v > 0 ? v : 1; };
-    if (!Number.isNaN(id)) cells.push({ id, x: cx, y: cy, w: size('size_w'), h: size('size_h') });
+    if (!Number.isNaN(id)) cells.push({ id, x: cx, y: cy, w: size('size_w'), h: size('size_h'), sub: parseInt(sub.getAttribute('sub_index'), 10) || 0 });
   }
   if (!cells.length) throw new Error('no fixtures were found in it. On the console use Export Layout <number> "<name>" and pick the XML from the importexport folder');
   const spots = new Map();
   for (const c of cells) { const k = `${c.x},${c.y}`; if (!spots.has(k)) spots.set(k, new Set()); spots.get(k).add(c.id); }
   const by = new Map();
   for (const c of cells) { if (!by.has(c.id)) by.set(c.id, []); by.get(c.id).push(c); }
+  // A fixture's own cells are the ones no other fixture is piled on; one square for the fixture, at their bounding box.
   const tiles = [...by].map(([id, list]) => {
     const own = list.filter(c => spots.get(`${c.x},${c.y}`).size === 1), use = own.length ? own : list.slice(0, 1);
     const l = Math.min(...use.map(c => c.x - c.w / 2)), r = Math.max(...use.map(c => c.x + c.w / 2)), t = Math.min(...use.map(c => c.y - c.h / 2)), b = Math.max(...use.map(c => c.y + c.h / 2));
-    return { id, x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t };
+    return { id, x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t, cells: use.map(c => ({ x: c.x, y: c.y, sub: c.sub })), piled: own.length ? list.filter(c => !own.includes(c)).map(c => c.sub) : [] };
   });
   let name = '';
   for (const el of doc.getElementsByTagName('*')) if (/layout|^group$/i.test(el.localName) && (el.getAttribute('name') || '').trim()) { name = el.getAttribute('name').trim(); break; }
   return { tiles, name };
 }
 function flImportPlan(f) {
-  const mult = Number(f.mult);
+  const mult = Number(f.mult), fp = f.footprint === '' || f.footprint == null ? 0 : Number(f.footprint);
   if (!Number.isInteger(mult) || mult < 513 || mult > 100000) return { bad: 'The multiplier is a whole number above 512' };
-  // One cell of the grid is the smaller of a fixture's own size and the smallest step between two, so gaps on the console stay gaps here.
-  const step = (vals, sizes) => { const s = [...new Set(vals)].sort((a, b) => a - b); let m = Math.min(...sizes); for (let i = 1; i < s.length; i++) m = Math.min(m, s[i] - s[i - 1]); return m < 0.01 ? 1 : m; };
-  const sx = step(f.tiles.map(t => t.x), f.tiles.map(t => t.w)), sy = step(f.tiles.map(t => t.y), f.tiles.map(t => t.h)), x0 = Math.min(...f.tiles.map(t => t.x)), y0 = Math.min(...f.tiles.map(t => t.y));
+  if (!Number.isInteger(fp) || fp < 0 || fp > 512) return { bad: 'Channels each: 1 to 512, or empty' };
+  const gaps = (vals, m) => { const v = [...new Set(vals)].sort((a, b) => a - b); for (let i = 1; i < v.length; i++) m = Math.min(m, v[i] - v[i - 1]); return m; };
+  const multi = f.tiles.some(t => t.cells.length > 1);
+  // One grid cell: where fixtures have cells, the step from one cell to the next inside a fixture; else the
+  // smaller of a fixture's size and the step between two, so gaps on the console stay gaps here.
+  let sx, sy;
+  if (multi) {
+    sx = Math.min(...f.tiles.map(t => gaps(t.cells.map(c => c.x), Infinity))); sy = Math.min(...f.tiles.map(t => gaps(t.cells.map(c => c.y), Infinity)));
+    if (sx === Infinity) sx = sy;
+    if (sy === Infinity) sy = sx;
+  } else { sx = gaps(f.tiles.map(t => t.x), Math.min(...f.tiles.map(t => t.w))); sy = gaps(f.tiles.map(t => t.y), Math.min(...f.tiles.map(t => t.h))); }
+  if (!(sx >= 0.01)) sx = 1;
+  if (!(sy >= 0.01)) sy = 1;
+  const blocks = f.tiles.map(t => {
+    const l = Math.min(...t.cells.map(c => c.x)), top = Math.min(...t.cells.map(c => c.y)), seen = new Set();
+    let cells = multi ? t.cells.map(c => ({ x: Math.round((c.x - l) / sx), y: Math.round((c.y - top) / sy), n: c.sub })).filter(c => !seen.has(`${c.x},${c.y}`) && seen.add(`${c.x},${c.y}`)) : [];
+    let w = Math.max(1, ...cells.map(c => c.x + 1)), h = Math.max(1, ...cells.map(c => c.y + 1));
+    // Cells spread wide across the layout are not one block: the fixture becomes one square where its first cell is.
+    if (cells.length < 2 || w > 64 || h > 64 || w * h > 256 || cells.some(c => !(c.n >= 1 && c.n <= 256))) { cells = []; w = 1; h = 1; }
+    // Cells piled on one spot with other fixtures' are the fixture's control cells.
+    if (cells.length) cells.push(...[...new Set(t.piled)].filter(n => n >= 1 && n <= 256).slice(0, 8).map(n => ({ x: 0, y: 0, n, control: true })));
+    return { id: t.id, l: multi ? l : t.x, top: multi ? top : t.y, w, h, cells };
+  });
+  const x0 = Math.min(...blocks.map(b => b.l)), y0 = Math.min(...blocks.map(b => b.top));
   const squares = [], taken = new Set(), addrs = new Set();
   let skipped = 0;
-  for (const t of [...f.tiles].sort((a, b) => a.id - b.id)) {
-    const universe = Math.floor(t.id / mult), address = t.id % mult;
-    let x = Math.round((t.x - x0) / sx);
-    const y = Math.round((t.y - y0) / sy);
-    while (taken.has(`${x},${y}`)) x++;
-    if (universe < 1 || universe > 63999 || address < 1 || address > 512 || addrs.has(t.id) || x >= flCols || y >= flRows) { skipped++; continue; }
-    taken.add(`${x},${y}`); addrs.add(t.id);
-    squares.push({ x, y, universe, address, footprint: 0, label: '' });
+  for (const b of blocks.sort((a, c) => a.id - c.id)) {
+    const universe = Math.floor(b.id / mult), address = b.id % mult, y = Math.round((b.top - y0) / sy);
+    let x = Math.round((b.l - x0) / sx);
+    const sq = () => ({ x, y, w: b.w, h: b.h, universe, address, footprint: fp, label: '', cells: b.cells });
+    while (x + b.w <= flCols && [...flTaken([sq()])].some(k => taken.has(k))) x++;
+    if (universe < 1 || universe > 63999 || address < 1 || address + Math.max(fp, 1) - 1 > 512 || addrs.has(b.id) || x + b.w > flCols || y + b.h > flRows) { skipped++; continue; }
+    for (const k of flTaken([sq()])) taken.add(k);
+    addrs.add(b.id);
+    squares.push(sq());
   }
   if (!squares.length) return { bad: 'No fixture number gives a universe and an address from 1 to 512 with that multiplier', skipped };
   return { squares, skipped };
@@ -468,7 +622,8 @@ function flImportText(f) {
   const p = flImportPlan(f);
   if (p.bad) return `<span class="fx-warn">${esc(p.bad)}</span>`;
   const us = [...new Set(p.squares.map(s => s.universe))].sort((a, b) => a - b);
-  return `<span class="muted">${p.squares.length} fixtures on universe${us.length === 1 ? '' : 's'} ${us.length > 6 ? `${us[0]} to ${us[us.length - 1]}` : us.join(', ')}${p.skipped ? ` · ${p.skipped} left out (no address from 1 to 512, or off the grid)` : ''}</span>`;
+  const withCells = p.squares.filter(s => s.cells.length), a = withCells[0], ctl = p.squares.filter(s => flCtl(s).length).length;
+  return `<span class="muted">${p.squares.length} fixtures on universe${us.length === 1 ? '' : 's'} ${us.length > 6 ? `${us[0]} to ${us[us.length - 1]}` : us.join(', ')}${withCells.length ? ` · ${withCells.length} with cells (${flPix(a).length} each, ${a.w} × ${a.h})` : ''}${ctl ? ` · ${ctl} with a control cell (piled on one spot on the console)` : ''}${p.skipped ? ` · ${p.skipped} left out (no address from 1 to 512, a number used twice, or off the grid)` : ''}</span>`;
 }
 flEls.file.addEventListener('change', async () => {
   const file = flEls.file.files[0];
@@ -476,7 +631,7 @@ flEls.file.addEventListener('change', async () => {
   if (!file) return;
   try {
     const { tiles, name } = flParseMa2(await file.text());
-    flForm = { kind: 'import', file: file.name, name: (name || file.name.replace(/\.xml$/i, '')).slice(0, 60), mult: 1000, tiles };
+    flForm = { kind: 'import', file: file.name, name: (name || file.name.replace(/\.xml$/i, '')).slice(0, 60), mult: 1000, footprint: '', tiles };
   } catch (e) { flNote(`${file.name} was not imported: ${e.message}`); }
   renderFxLayout(true);
 });
@@ -498,7 +653,7 @@ async function flFormGo() {
     if (p.bad) return;
     const by = new Map(p.squares.map(s => [`${s.x},${s.y}`, s]));
     ok = await flSave({ ...l, squares: l.squares.map(s => by.get(`${s.x},${s.y}`) || s) }, `Renumbered ${p.squares.length} squares. A fixture placed on an old address stays with that address.`);
-  }
+  } else if (f.kind === 'cells') { const p = flCellsPlan(l, f); if (p.bad) return; ok = await flSave({ ...l, squares: p.squares }, `Set the cells of ${p.n} fixture${p.n === 1 ? '' : 's'}.`); }
   if (ok) flForm = null;
   renderFxLayout(true);
 }
@@ -518,17 +673,25 @@ flEls.body.addEventListener('click', ev => {
     else if (act === 'form-cancel') flForm = null;
     else if (act === 'form-go') { flFormGo(); return; }
     else if (act === 'edit') { flEdit = !flEdit; flSel = []; flForm = null; flSqPick = ''; if (flPick) { flPick = ''; flIdent(null); } }
-    else if (act === 'grid') flForm = { kind: 'grid', cols: 8, rows: 2, universe: flNext.universe, address: flNext.address, footprint: flNext.footprint, order: 'snake-rows', corner: 'tl' };
+    else if (act === 'grid' || act === 'cells') {
+      flForm = act === 'grid' ? { kind: 'grid', cols: 8, rows: 2, universe: flNext.universe, address: flNext.address, footprint: flNext.footprint, order: 'snake-rows', corner: 'tl', cw: 1, ch: 1, cellCorner: 'tl', profile: '' } : { kind: 'cells', cw: 4, ch: 2, cellCorner: 'tl', profile: '' };
+      if (typeof sacnProfilesWanted === 'function') sacnProfilesWanted(() => renderFxLayout(true));
+    }
+    else if (act === 'zoom-fit') { flZoomFit(); return; }
+    else if (/^zoom-/.test(act)) { flSetZoom(act === 'zoom-1' ? 1 : flZoom * (act === 'zoom-in' ? 1.25 : 0.8)); return; }
+    else if (act === 'ctl-group') { flCtlGroup = !flCtlGroup; save('fxLayout.ctlGroup', flCtlGroup); }
+    else if (act === 'view-fx' || act === 'view-cell') { flCellView = act === 'view-cell'; save('fxLayout.cells', flCellView); }
     else if (act === 'renumber') flForm = { kind: 'renumber', universe: flNext.universe, address: flNext.address, footprint: '', order: 'selected', corner: 'tl' };
     else if (act === 'del-sq') { const gone = new Set(flSel); flSel = []; flSave({ ...l, squares: l.squares.filter(s => !gone.has(`${s.x},${s.y}`)) }, `Deleted ${gone.size} square${gone.size === 1 ? '' : 's'}.`); return; }
     else if (act === 'sel-all') flSel = flSel.length === l.squares.length ? [] : flOrder(l.squares, 'rows', 'tl').map(s => `${s.x},${s.y}`);
     else if (act === 'route') { flRoute = !flRoute; save('fxLayout.route', flRoute); }
     else if (act === 'plan') { flPlanOpen(); return; }
     else if (act === 'identify') { flIdentify = !flIdentify; save('fxLayout.identify', flIdentify); if (!flIdentify) flIdent(null); }
-    else if (act === 'hide-placed') { flHidePlaced = !flHidePlaced; save('fxLayout.hidePlaced', flHidePlaced); }
+    else if (act === 'hide-placed') { flHidePlaced = !flHidePlaced; save('fxLayout.hideMatched', flHidePlaced); }
     else if (act === 'filter') flFilter = Number(b.dataset.u);
     else if (act === 'read') { readAllFixtures().then(() => renderFxLayout(true)); }
-    else if (act === 'link') { flLinkMatching(); return; }
+    else if (act === 'link') { flLinkMatching(false); return; }
+    else if (act === 'auto') { flAutoMatch = !flAutoMatch; save('fxLayout.auto', flAutoMatch); flAutoSeen = ''; }
     else if (act === 'unpick') { flPick = ''; flIdent(null); }
     else if (act === 'unlink' || act === 'resend') {
       const s = l && l.squares.find(o => flSqKey(o) === flSqPick);
@@ -557,7 +720,7 @@ flEls.body.addEventListener('click', ev => {
 flEls.body.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset.flMode) { flWant[t.dataset.flMode] = Number(t.value); save('fxLayout.modes', flWant); renderFxLayout(true); return; }
-  if (t.dataset.flIn && flForm && t.tagName === 'SELECT') { flForm[t.dataset.flIn] = t.value; renderFxLayout(true); }
+  if (t.dataset.flIn && flForm && (t.tagName === 'SELECT' || /^c[wh]$/.test(t.dataset.flIn))) { flForm[t.dataset.flIn] = t.value; renderFxLayout(true); }
 });
 // Typing in a form updates what it would do in place: a redraw would take the field from under the cursor.
 flEls.body.addEventListener('input', ev => {
@@ -567,8 +730,8 @@ flEls.body.addEventListener('input', ev => {
   if (!flForm) return;
   flForm[k] = ev.target.value;
   const l = flLayout(), slot = document.getElementById('fl-form-plan'), go = document.getElementById('fl-form-go');
-  const p = flForm.kind === 'grid' ? flGridPlan(l, flForm) : flForm.kind === 'renumber' ? flRenumberPlan(l, flForm) : flForm.kind === 'import' ? flImportPlan(flForm) : null;
-  if (p && slot) slot.innerHTML = flForm.kind === 'import' ? flImportText(flForm) : flPlanText(p);
+  const p = flForm.kind === 'grid' ? flGridPlan(l, flForm) : flForm.kind === 'renumber' ? flRenumberPlan(l, flForm) : flForm.kind === 'import' ? flImportPlan(flForm) : flForm.kind === 'cells' ? flCellsPlan(l, flForm) : null;
+  if (p && slot) slot.innerHTML = flForm.kind === 'import' ? flImportText(flForm) : p.bad ? `<span class="fx-warn">${esc(p.bad)}</span>` : flForm.kind === 'cells' ? '' : flPlanText(p);
   if (p && go) { go.disabled = !!p.bad; go.title = p.bad || ''; }
 });
 flEls.body.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.dataset.flIn && flForm) { ev.preventDefault(); flFormGo(); } });
@@ -578,20 +741,20 @@ function flGridEl() { return flEls.body.querySelector('.fl-grid'); }
 function flCellAt(ev) {
   const g = flGridEl();
   if (!g) return null;
-  const r = g.getBoundingClientRect(), x = Math.floor((ev.clientX - r.left) / FL_CELL), y = Math.floor((ev.clientY - r.top) / FL_CELL);
+  const r = g.getBoundingClientRect(), x = Math.floor((ev.clientX - r.left) / (flU * flZoom)), y = Math.floor((ev.clientY - r.top) / (flU * flZoom));
   return ev.clientX >= r.left && ev.clientY >= r.top && ev.clientX < r.right && ev.clientY < r.bottom && x < flCols && y < flRows ? { x, y } : null;
 }
 function flMovePlan(d) {
   const l = flLayout();
   if (!l || !d.cell) return null;
   const dx = d.cell.x - d.from.x, dy = d.cell.y - d.from.y, moving = new Set(d.keys);
-  const stay = new Set(l.squares.filter(s => !moving.has(`${s.x},${s.y}`)).map(s => `${s.x},${s.y}`));
+  const stay = flTaken(l.squares.filter(s => !moving.has(`${s.x},${s.y}`)));
   const squares = [];
   for (const s of l.squares) {
     if (!moving.has(`${s.x},${s.y}`)) { squares.push(s); continue; }
-    const x = s.x + dx, y = s.y + dy;
-    if (x < 0 || y < 0 || x >= flCols || y >= flRows || stay.has(`${x},${y}`)) return null;
-    squares.push({ ...s, x, y });
+    const m = { ...s, x: s.x + dx, y: s.y + dy };
+    if (m.x < 0 || m.y < 0 || m.x + flW(m) > flCols || m.y + flH(m) > flRows || [...flTaken([m])].some(k => stay.has(k))) return null;
+    squares.push(m);
   }
   return { squares, dx, dy };
 }
@@ -606,12 +769,15 @@ function flGhosts() {
     document.body.appendChild(e);
     return;
   }
-  if (!g || !d.cell) return;
-  const plan = flMovePlan(d), l = flLayout();
+  const l = flLayout();
+  if (!g || !d.cell || !l) return;
+  const plan = flMovePlan(d);
   for (const k of d.keys) {
-    const [x, y] = k.split(',').map(Number), e = document.createElement('div');
+    const s = l.squares.find(o => `${o.x},${o.y}` === k), e = document.createElement('div');
+    if (!s) continue;
     e.className = 'fl-ghost' + (plan ? '' : ' bad');
-    e.style.left = (x + d.cell.x - d.from.x) * FL_CELL + 'px'; e.style.top = (y + d.cell.y - d.from.y) * FL_CELL + 'px';
+    e.style.left = (s.x + d.cell.x - d.from.x) * flU + 'px'; e.style.top = (s.y + d.cell.y - d.from.y) * flU + 'px';
+    e.style.width = flW(s) * flU - 6 + 'px'; e.style.height = flH(s) * flU - 6 + 'px';
     g.appendChild(e);
   }
 }
@@ -626,10 +792,10 @@ flEls.body.addEventListener('pointerdown', ev => {
     return;
   }
   if (!flEdit) return;
-  const sq = ev.target.closest('[data-fl-sq]');
+  const sq = ev.target.closest('.fl-grid [data-fl-sq]');
   if (sq) {
     const key = `${sq.dataset.x},${sq.dataset.y}`;
-    flDrag = { sq: key, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, moved: false, from: { x: +sq.dataset.x, y: +sq.dataset.y }, keys: flSel.includes(key) ? [...flSel] : [key], cell: null };
+    flDrag = { sq: key, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, moved: false, from: flCellAt(ev) || { x: +sq.dataset.x, y: +sq.dataset.y }, keys: flSel.includes(key) ? [...flSel] : [key], cell: null };
     try { flEls.body.setPointerCapture(ev.pointerId); } catch { /* the pointer has gone already */ }
     ev.preventDefault();
   } else if (ev.target.closest('.fl-grid')) {
@@ -650,8 +816,8 @@ flEls.body.addEventListener('pointermove', ev => {
     let e = g.querySelector('.fl-box');
     if (!e) { e = document.createElement('div'); e.className = 'fl-box'; g.appendChild(e); }
     const r = g.getBoundingClientRect();
-    e.style.left = Math.min(b.x0, b.x1) - r.left + 'px'; e.style.top = Math.min(b.y0, b.y1) - r.top + 'px';
-    e.style.width = Math.abs(b.x1 - b.x0) + 'px'; e.style.height = Math.abs(b.y1 - b.y0) + 'px';
+    e.style.left = (Math.min(b.x0, b.x1) - r.left) / flZoom + 'px'; e.style.top = (Math.min(b.y0, b.y1) - r.top) / flZoom + 'px';
+    e.style.width = Math.abs(b.x1 - b.x0) / flZoom + 'px'; e.style.height = Math.abs(b.y1 - b.y0) / flZoom + 'px';
   }
 });
 function flPointerEnd(ev, cancelled) {
@@ -689,10 +855,10 @@ function flPointerEnd(ev, cancelled) {
     const far = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) > 8 || Math.hypot(ev.clientX - b.x0, ev.clientY - b.y0) > 8;
     if (far && b.mouse) {
       const r = g.getBoundingClientRect(), x0 = Math.min(b.x0, b.x1) - r.left, x1 = Math.max(b.x0, b.x1) - r.left, y0 = Math.min(b.y0, b.y1) - r.top, y1 = Math.max(b.y0, b.y1) - r.top;
-      const hit = flOrder(l.squares.filter(s => s.x * FL_CELL < x1 && (s.x + 1) * FL_CELL > x0 && s.y * FL_CELL < y1 && (s.y + 1) * FL_CELL > y0), 'rows', 'tl').map(s => `${s.x},${s.y}`);
+      const hit = flOrder(l.squares.filter(s => s.x * flU * flZoom < x1 && (s.x + flW(s)) * flU * flZoom > x0 && s.y * flU * flZoom < y1 && (s.y + flH(s)) * flU * flZoom > y0), 'rows', 'tl').map(s => `${s.x},${s.y}`);
       flSel = b.add ? [...flSel, ...hit.filter(k => !flSel.includes(k))] : hit;
       renderFxLayout(true);
-    } else if (!far && b.cell && !l.squares.some(s => s.x === b.cell.x && s.y === b.cell.y)) {
+    } else if (!far && b.cell && !l.squares.some(s => flCovers(s, b.cell.x, b.cell.y))) {
       // A tap on an empty cell adds one square, and the address moves on by its channels.
       const bad = flFormCheck(flNext);
       if (bad) { flNote(bad); return; }
@@ -721,45 +887,55 @@ function flPlanHtml(l) {
   const all = flFixtures(), byUid = new Map(all.map(x => [x.f.uid, x]));
   const unis = [...new Set(l.squares.map(s => s.universe))].sort((a, b) => a - b);
   const col = u => FL_PRINT_COLOURS[unis.indexOf(u) % FL_PRINT_COLOURS.length];
-  const C = 100, x0 = Math.min(...l.squares.map(s => s.x)), y0 = Math.min(...l.squares.map(s => s.y));
-  const w = (Math.max(...l.squares.map(s => s.x)) - x0 + 1) * C, h = (Math.max(...l.squares.map(s => s.y)) - y0 + 1) * C;
+  const C = flHasCells(l) ? 50 : 100, cellView = flCellView && C === 50;
+  const x0 = Math.min(...l.squares.map(s => s.x)), y0 = Math.min(...l.squares.map(s => s.y));
+  const w = (Math.max(...l.squares.map(s => s.x + flW(s))) - x0) * C, h = (Math.max(...l.squares.map(s => s.y + flH(s))) - y0) * C;
   const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
   const rows = [...l.squares].sort((a, b) => a.universe - b.universe || a.address - b.address).map(s => {
     const uid = flPlaced[flSqKey(s)] || '', st = flSquareState(s, byUid), x = st.x;
     return { s, uid, x, state: st.state, name: x ? flName(x) : '', text: st.state === 'ok' ? 'On address' : st.state === 'empty' ? '' : st.state === 'away' ? 'Placed, not in this read' : st.text };
   });
   const sq = rows.map(({ s, x, uid }) => {
-    const px = (s.x - x0) * C, py = (s.y - y0) * C, c = col(s.universe);
-    return `<g><rect x="${px + 5}" y="${py + 5}" width="${C - 10}" height="${C - 10}" rx="6" fill="${uid ? '#eef6ee' : '#fff'}" fill-opacity=".85" stroke="${c}" stroke-width="${uid ? 3 : 1.5}"/>
-      <text x="${px + 11}" y="${py + 23}" font-size="14" font-weight="700" fill="${c}">U${s.universe}</text>
-      <text x="${px + C / 2}" y="${py + 58}" font-size="30" font-weight="700" text-anchor="middle" fill="#111">${s.address}</text>
-      <text x="${px + C / 2}" y="${py + 80}" font-size="11" text-anchor="middle" fill="#444">${esc(cut(x ? flName(x) : s.label || (s.footprint ? s.footprint + ' ch' : ''), 15))}</text></g>`;
+    const px = (s.x - x0) * C, py = (s.y - y0) * C, bw = flW(s) * C, bh = flH(s) * C, c = col(s.universe), k = Math.min(1, bw / 100, bh / 100);
+    const box = `<rect x="${px + 3}" y="${py + 3}" width="${bw - 6}" height="${bh - 6}" rx="${6 * k}" fill="${uid ? '#eef6ee' : '#fff'}" fill-opacity=".85" stroke="${c}" stroke-width="${uid ? 2.5 : 1.2}"/>`;
+    if (cellView && flPix(s).length) {
+      // A strip along the top for the fixture's universe and address, the cells under it.
+      const head = 13, cw = (bw - 10) / flW(s), chh = (bh - 10 - head) / flH(s);
+      return `<g>${box}<text x="${px + 7}" y="${py + 13}" font-size="9" font-weight="700" fill="${c}">U${s.universe} · ${s.address}${x ? ' · ' + esc(cut(flName(x), Math.max(4, Math.floor(bw / 6) - 10))) : ''}</text>${flCtl(s).map((p, i) => `<text x="${px + bw - 7 - i * 16}" y="${py + 13}" font-size="8" font-weight="700" text-anchor="end" fill="#555">◆${p.n}</text>`).join('')}${flPix(s).map(p => {
+        const cx = px + 5 + p.x * cw, cy = py + 5 + head + p.y * chh;
+        return `<rect x="${cx + 1}" y="${cy + 1}" width="${cw - 2}" height="${chh - 2}" rx="2" fill="#fff" stroke="${p.n === 1 ? c : '#999'}" stroke-width="${p.n === 1 ? 1.5 : .7}"/><text x="${cx + cw / 2}" y="${cy + chh / 2 + (p.channel ? 1 : 4)}" font-size="11" font-weight="700" text-anchor="middle" fill="#111">${p.n}</text>${p.channel ? `<text x="${cx + cw / 2}" y="${cy + chh - 4}" font-size="6.5" text-anchor="middle" fill="#555">${s.address + p.channel - 1}</text>` : ''}`;
+      }).join('')}</g>`;
+    }
+    return `<g>${box}
+      <text x="${px + 3 + 8 * k}" y="${py + 3 + 20 * k}" font-size="${14 * k}" font-weight="700" fill="${c}">U${s.universe}</text>
+      <text x="${px + bw / 2}" y="${py + bh / 2 + 8 * k}" font-size="${30 * k}" font-weight="700" text-anchor="middle" fill="#111">${s.address}</text>
+      <text x="${px + bw / 2}" y="${py + bh - 3 - 12 * k}" font-size="${11 * k}" text-anchor="middle" fill="#444">${esc(cut(x ? flName(x) : s.label || (s.footprint ? s.footprint + ' ch' : ''), Math.max(15, Math.floor(bw / 7))))}</text></g>`;
   }).join('');
+  const mid = s => [(s.x - x0 + flW(s) / 2) * C, (s.y - y0 + flH(s) / 2) * C];
   const route = !flRoute ? '' : unis.map(u => {
     const seq = l.squares.filter(s => s.universe === u).sort((a, b) => a.address - b.address);
     if (seq.length < 2) return '';
-    const pt = s => [(s.x - x0) * C + C / 2, (s.y - y0) * C + C / 2];
-    return `<polyline points="${seq.map(s => pt(s).join(',')).join(' ')}" fill="none" stroke="${col(u)}" stroke-opacity=".55" stroke-width="5" stroke-linejoin="round"/>`;
+    return `<polyline points="${seq.map(s => mid(s).join(',')).join(' ')}" fill="none" stroke="${col(u)}" stroke-opacity=".55" stroke-width="${C / 20}" stroke-linejoin="round"/>`;
   }).join('');
   const ends = !flRoute ? '' : unis.map(u => {
     const seq = l.squares.filter(s => s.universe === u).sort((a, b) => a.address - b.address);
     if (seq.length < 2) return '';
-    const at = s => [(s.x - x0) * C + C - 18, (s.y - y0) * C + 18], [sx, sy] = at(seq[0]), [ex, ey] = at(seq[seq.length - 1]);
-    return `<g fill="${col(u)}"><circle cx="${sx}" cy="${sy}" r="6"/><rect x="${ex - 5}" y="${ey - 5}" width="10" height="10"/></g>`;
+    const r = C / 16, at = s => [(s.x - x0 + flW(s)) * C - 3 - 2 * r, (s.y - y0) * C + 3 + 2 * r], [sx, sy] = at(seq[0]), [ex, ey] = at(seq[seq.length - 1]);
+    return `<g fill="${col(u)}"><circle cx="${sx}" cy="${sy}" r="${r}"/><rect x="${ex - r}" y="${ey - r}" width="${2 * r}" height="${2 * r}"/></g>`;
   }).join('');
   const placed = rows.filter(r => r.uid).length;
   const legend = unis.map(u => { const n = l.squares.filter(s => s.universe === u); return `<span><i style="background:${col(u)}"></i>Universe ${u}: ${n.length} fixture${n.length === 1 ? '' : 's'}, to channel ${Math.max(...n.map(s => s.address + Math.max(s.footprint, 1) - 1))}</span>`; }).join('');
   const table = rows.map(({ s, x, uid, name, text, state }) => `<tr><td style="color:${col(s.universe)}"><b>${s.universe}</b></td><td><b>${s.address}</b></td>
-    <td>${s.footprint ? `${s.address}–${s.address + s.footprint - 1}` : ''}</td><td>${s.footprint || ''}</td><td>${esc(s.label || '')}</td>
+    <td>${s.footprint ? `${s.address}–${s.address + s.footprint - 1}` : ''}</td><td>${s.footprint || ''}</td><td>${flPix(s).length ? `${flPix(s).length} (${flW(s)} × ${flH(s)})${flCtl(s).length ? ' + control' : ''}` : ''}</td><td>${esc(s.label || '')}</td>
     <td>${esc(name)}</td><td>${esc(x ? x.f.model || '' : '')}</td><td>${esc(x ? x.f.personalityName || (x.f.personality ? 'mode ' + x.f.personality : '') : '')}</td>
     <td class="mono">${esc(uid)}</td><td class="${state === 'ok' ? 'ok' : ''}">${esc(text)}</td></tr>`).join('');
   const when = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   return `<div class="fl-plan-bar"><button class="btn btn-primary" data-fl-plan="print" title="Opens the print dialog: choose Save as PDF there for a file">⎙ PRINT / SAVE AS PDF</button><button class="btn" data-fl-plan="close">✕ CLOSE</button>
       <span>Landscape paper suits most layouts. The plan shows fixtures as of the last Read fixtures.</span></div>
     <div class="fl-plan-sheet"><div class="fl-plan-head"><h1>${esc(l.name)}</h1><div>${l.squares.length} fixture position${l.squares.length === 1 ? '' : 's'} · ${placed} placed · ${esc(when)} · Lighting Network Tools</div></div>
-    <div class="fl-plan-legend">${legend}${flRoute ? '<span>● first address on a universe, ■ last</span>' : ''}</div>
-    <svg class="fl-plan-svg" viewBox="0 0 ${w} ${h}" style="max-width:${w * 1.1}px" font-family="Helvetica, Arial, sans-serif">${route}${sq}${ends}</svg>
-    <table><thead><tr><th>Universe</th><th>Address</th><th>Channels</th><th>Ch</th><th>Label</th><th>Fixture</th><th>Model</th><th>Mode</th><th>RDM UID</th><th>Status</th></tr></thead><tbody>${table}</tbody></table></div>`;
+    <div class="fl-plan-legend">${legend}${flRoute ? '<span>● first address on a universe, ■ last</span>' : ''}${cellView ? '<span>Cells are numbered in each fixture\'s own order; the small number is the cell\'s first DMX channel; ◆ is the fixture\'s control cell</span>' : ''}</div>
+    <svg class="fl-plan-svg" viewBox="0 0 ${w} ${h}" style="max-width:${w * (C === 50 ? 2.6 : 1.1)}px" font-family="Helvetica, Arial, sans-serif">${route}${sq}${ends}</svg>
+    <table><thead><tr><th>Universe</th><th>Address</th><th>Channels</th><th>Ch</th><th>Cells</th><th>Label</th><th>Fixture</th><th>Model</th><th>Mode</th><th>RDM UID</th><th>Status</th></tr></thead><tbody>${table}</tbody></table></div>`;
 }
 function flPlanClose() { const e = document.getElementById('flPlan'); if (e) e.remove(); document.body.classList.remove('fl-plan-open'); }
 function flPlanOpen() {
