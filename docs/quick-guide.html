@@ -25,7 +25,7 @@
 </head>
 <body>
 <h1>Lighting Network Tools – Quick User Guide</h1>
-<p class="byline">15 December 2026 · version 2.5.3 · Nick Malbon and Alex Mead</p>
+<p class="byline">18 December 2026 · version 2.6.1 · Nick Malbon and Alex Mead</p>
 
 <section>
 <h2>What it does</h2>
@@ -33,7 +33,7 @@
 <table><thead><tr><th>View</th><th>Use it for</th></tr></thead><tbody>
 <tr><td>Devices</td><td>Three parts. <strong>All devices</strong>: the list, with Configure on each node; nothing here can re-address the rig. <strong>Address &amp; reset</strong>: commissioning (numbering plan, addresses, names, LED, factory reset). <strong>Groups</strong>: GigaCore Gen1 groups (VLANs).</td></tr>
 <tr><td>Node</td><td>One node at a time, with a chip per node to switch: profiles, Quick Setup, RDM, name and address, and the advanced routing views.</td></tr>
-<tr><td>Fixtures</td><td>Two parts. <strong>All nodes</strong>: every RDM fixture on every node, by DMX address, with clashes in red. <strong>By universe</strong>: pick a universe; <strong>RDM on</strong> for every port sending it, its fixtures as tiles from every node, used like the RDM tab's (tap to identify, double-tap for the fixture page, tap an address for the keypad), and the RDM tab's actions on fixtures selected across nodes. <strong>Turn back off</strong> undoes only its own; <strong>RDM off for all</strong> switches it off on every port of the universe.</td></tr>
+<tr><td>Fixtures</td><td>Three parts. <strong>All nodes</strong>: every RDM fixture on every node, by DMX address, with clashes in red. <strong>By universe</strong>: pick a universe; <strong>RDM on</strong> for every port sending it, its fixtures as tiles from every node, used like the RDM tab's (tap to identify, double-tap for the fixture page, tap an address for the keypad), and the RDM tab's actions on fixtures selected across nodes. <strong>Turn back off</strong> undoes only its own; <strong>RDM off for all</strong> switches it off on every port of the universe. <strong>Layout</strong>: a drawing of the rig, where dropping a fixture on a square gives it that square's address.</td></tr>
 <tr><td>sACN</td><td>Two parts. <strong>View</strong>: the levels arriving on each sACN universe and who is sending them; it only listens. <strong>Control</strong>: a small sACN source for testing a rig without a console.</td></tr>
 </tbody></table>
 </section>
@@ -56,6 +56,7 @@
 <li><p><strong>Red notes</strong> flag devices sharing an address and a device on the laptop's own address (unreachable until you move the laptop).</p></li>
 <li><p><strong>Passwords:</strong> the app tries none, then <code>admin</code> with a blank password, then asks. A password you type is kept in memory for that device only, never saved.</p></li>
 <li><p><strong>Identify</strong> on a row flashes the device.</p></li>
+<li><p>Under each node is a tile per DMX port: the universe feeding it, a green bar when RDM is on, and a light for data arriving. Under each GigaCore is a square per port: green with link, with its group's colour along the top. Hover for the detail.</p></li>
 <li><p><strong>Other Art-Net nodes</strong> (under the list): <strong>Find Art-Net nodes</strong> lists other makers' nodes (MA, ETC, ELC, ...) from an ArtPoll, which changes nothing. Those that do RDM get an <strong>RDM</strong> button that opens their RDM tab, as for a LumiNode.</p></li>
 </ul>
 </section>
@@ -109,6 +110,24 @@
 </section>
 
 <section>
+<h2>Fixture layout (Fixtures, Layout)</h2>
+<p>A layout is a drawing of the rig made before the fixtures are addressed: each square is where a fixture hangs, with the universe and address it is to have. Fixtures come from the ports with RDM on. <strong>This view is new and has not yet been used on a real rig or by touch: try it on a few fixtures first.</strong></p>
+<ol>
+<li><p><strong>Make the layout.</strong> <strong>IMPORT grandMA2…</strong> takes a layout exported from the console (<code>Export Layout 1 "name"</code>), where each fixture number is universe × 1000 + address. Pick the fixture <strong>type</strong> in the form, as the console's file does not say it. Or press <strong>＋ NEW</strong>, then <strong>EDIT LAYOUT</strong> and <strong>GRID…</strong> for rows and columns of squares numbered along the cabling.</p></li>
+<li><p><strong>Read fixtures.</strong> Every fixture found is a card on the left. With <strong>AUTO MATCH</strong> on, a fixture already on a square's universe and address is placed there by itself, and <strong>Hide matched</strong> leaves only the ones still to do.</p></li>
+<li><p><strong>Place the rest.</strong> Tap a card (the fixture identifies), then tap its square, or drag the card onto it. The square's address, and the mode chosen for that model, are sent to the fixture and read back.</p></li>
+</ol>
+<ul>
+<li><p><strong>Square colours</strong>: green is on its address; orange is placed but something differs (another universe or address, a different channel count, another model or mode than the square's type), and the tooltip says what; red is a SET that failed. Tap a placed square to identify its fixture.</p></li>
+<li><p><strong>Fixture types</strong> come from <strong>sACN › Control › Profiles › Import GDTF…</strong>. A type gives a square its channel count and, for a fixture with cells, each cell's first channel. In EDIT LAYOUT, select squares and press <strong>CELLS…</strong> to set or change their type.</p></li>
+<li><p><strong>BY FIXTURE / BY CELL</strong>: a fixture with pixel cells is one block either way, with one address. BY CELL numbers its cells as the fixture orders them, so one hung turned or flipped shows it. The console's control cell is a small ring on the block, or <strong>CONTROLS GROUPED</strong> lists them all in one strip.</p></li>
+<li><p><strong>− / ＋ / FIT</strong> zoom the drawing (also a pinch, or Ctrl and the wheel). <strong>ROUTING</strong> draws each universe's DMX line through its squares in address order.</p></li>
+<li><p><strong>PRINT PLAN</strong> shows the layout as a sheet to print or save as a PDF: the drawing, then a table of every square with its address, channels, type and the fixture on it.</p></li>
+<li><p><strong>EDIT LAYOUT</strong>: drag squares to move them, drag a box to select, then <strong>RENUMBER…</strong>, <strong>CELLS…</strong> or delete. Editing sends nothing to any fixture, and nor does deleting a layout.</p></li>
+</ul>
+</section>
+
+<section>
 <h2>sACN: View</h2>
 <p>Shows what is arriving on each sACN universe. It only listens: nothing in this view changes a level or a device.</p>
 <ul>
@@ -133,7 +152,7 @@
 <li><p><strong>Highlight</strong> fades the fixture up over half a second so you can find it on the rig (dimmer 50%, red, green and blue full, cyan, magenta and yellow at zero); press it again to fade back to where it was.</p></li>
 <li><p><strong>Click fixture names</strong> to select several. The one at the lowest address becomes the <strong>MASTER</strong>: its faders and buttons move all of them. <strong>Starting from</strong> … <strong>select every</strong> … picks along the patch (from 1 every 2 is the odd ones), and <strong>Remove selected</strong> takes the selected fixtures off the patch at once.</p></li>
 <li><p><strong>Channels</strong> is all 512 channels of any universe: click (or Shift-click a range) to select, then use the fader or <strong>0</strong> / <strong>50%</strong> / <strong>Full</strong>.</p></li>
-<li><p><strong>Profiles</strong> lists the fixture types. Nine plain ones are built in; <strong>New profile</strong> or <strong>Copy</strong> opens the editor, where each channel has a name, a type, a default level and a highlight level. Tick <strong>Fine</strong> on the channel after a coarse one to make the two a 16-bit pair: one fader on the tile, shown in percent. Pan and tilt default to 128, so a moving light starts centred. <strong>Export</strong> and <strong>Import</strong> move a profile between laptops as a file.</p></li>
+<li><p><strong>Profiles</strong> lists the fixture types. Nine plain ones are built in; <strong>New profile</strong> or <strong>Copy</strong> opens the editor, where each channel has a name, a type, a default level and a highlight level. Tick <strong>Fine</strong> on the channel after a coarse one to make the two a 16-bit pair: one fader on the tile, shown in percent. Pan and tilt default to 128, so a moving light starts centred. <strong>Export</strong> and <strong>Import</strong> move a profile between laptops as a file. <strong>Import GDTF…</strong> reads a maker's fixture file: one profile per mode, with its RDM details and cell layout.</p></li>
 <li><p>If a console is sending the same universe, a banner names it and says who wins. Unless its priority is higher than yours, <strong>Start output</strong> stays grey: tick <strong>Send over other sources</strong> to send anyway.</p></li>
 <li><p><strong>Clear all levels</strong> puts everything back to zero (fixtures to their defaults).</p></li>
 </ul>
@@ -173,6 +192,8 @@
 <tr><td>A button says <em>Another copy … is running</em></td><td>A second copy has a job on that device: wait for it to finish (35 s if that copy was closed mid-job).</td></tr>
 <tr><td>RDM tab shows only overheard fixtures</td><td>Another program holds UDP 6454; close it and reopen the tab.</td></tr>
 <tr><td>Fixtures overlap after a factory reset</td><td>The reset kept the addresses but put each fixture back on its factory mode, which can have a different footprint: tick them and use <strong>READDRESS…</strong> to set the mode and respace them in one go.</td></tr>
+<tr><td>Layout: a square is orange</td><td>Hover or tap for the reason. Drop the fixture on the square again to resend the address and mode.</td></tr>
+<tr><td>Layout: the type list is empty</td><td>No profile has been imported: sACN › Control › Profiles › <strong>Import GDTF…</strong>.</td></tr>
 <tr><td>RDM finds fewer fixtures than are on the line</td><td>Fixtures were booting when RDM went on: <strong>Rediscover</strong>.</td></tr>
 <tr><td>No sACN after a reset</td><td>Nodes come back on the factory profile, Art-Net 0-11: recall an sACN profile. Quick Setup keeps each port's protocol, so it would stay on Art-Net.</td></tr>
 <tr><td>sACN View shows <em>Nothing arriving</em></td><td>The laptop must be on the sACN network (and in the same group or VLAN as the console). Not every console announces its universes, so type them.</td></tr>
