@@ -115,6 +115,25 @@ side by side. **STOP** stops after the fixture each node is changing. Each row s
 `cmd/fakenode` only (one node, two universes), not yet on a real rig or across two nodes; whether a LumiNode's Art-Net
 universe number matches another maker's port-address for the same universe is not yet checked.
 
+**LAYOUT** (`rdm-layout.js`), beside TILES and TABLE, shows the universe's fixtures as squares on a grid, to be put where
+they hang in the rig. Fixtures not placed yet wait in a tray above the grid: drag one onto a cell, or **PLACE ALL** puts
+them down in address order, so many to a row, under what is already there. Drag a square to move it; a selected square
+takes every selected square with it. A cell holds one fixture, so a drop onto a taken cell is refused. A tap selects (the
+order of selecting is kept and numbered on the squares), a double tap opens the fixture page, and with a mouse a drag on
+empty grid selects what the box touches. **UNPLACE** sends the selected back to the tray at once. **ROUTING** draws the DMX
+cable through the fixtures in address order, from ● to ■. The layout is one drawing of the whole rig, kept by the tool by
+RDM UID (`GET`/`POST /api/fixture-layout`, `fixture-layout.json` beside the group profiles; `LUMINEX_LAYOUT_FILE` moves
+it), so the laptop and an iPad share it; fixtures read on other universes show dimmed and cannot be moved from here.
+Placing, moving and unplacing send nothing to any fixture.
+
+**Addressing by position**: READDRESS… has an order. *Patch order* is as before; *As selected* numbers them in the order
+they were selected; the four layout orders go across the rows or down the columns, straight or snaking (every other line
+backwards, so the cable never runs back), from the corner picked. Opened from the layout view it starts on *snake along
+the rows, from top left*. The squares then show old → new and the route in the new order, before anything is sent;
+selected fixtures that are not on the layout stop a layout order and are counted. The writes are READDRESS's own (one RDM
+SET per fixture, refused under `DRY_RUN=1`). Tried on the fake node only, with a mouse; not yet on real fixtures or by
+touch on an iPad (18 Dec 2026).
+
 **sACN, View** shows what is arriving on each sACN universe: a chip per universe, wrapping onto more rows, with a dot for its state (green one source, grey nothing
 arriving, amber two sources at the same priority, red could not listen), and for the one picked its source
 and frame rate and all 512 levels (0-255, or **Levels in %**), updated eight
