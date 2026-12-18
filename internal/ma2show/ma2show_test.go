@@ -96,7 +96,7 @@ func testShow() []byte {
 	layerNext := w.head(recLayer, 0x80)
 	w.str("Univ 3 - Bars")
 	w.u32(12)
-	w.u32(1)
+	w.u32(2) // the two numbers differ in a show whose layers were deleted and added
 	w.u32(1)
 	w.zero(12)
 	w.u32(2)
