@@ -397,7 +397,8 @@ function renderFxLayout(force) {
       <button class="btn btn-small" data-fl-act="edit" ${bz} title="Add, move, renumber and delete squares">✎ EDIT LAYOUT</button>
       <button class="btn btn-small" data-fl-act="link" ${bz || (matching ? `title="Mark the ${matching} fixture${matching === 1 ? '' : 's'} already on an empty square's universe and address as placed there. Nothing is sent."` : 'disabled title="No unplaced fixture is already on an empty square\'s address"')}>LINK MATCHING ${matching}</button>
       <button type="button" class="sel-chip${flIdentify ? ' on' : ''}" data-fl-act="identify" title="A picked card, and a placed square you tap, identifies its fixture">${flIdentify ? '☑' : '☐'} IDENTIFY ON SELECT</button>
-      <button type="button" class="sel-chip${flRoute ? ' on' : ''}" data-fl-act="route" title="Draw each universe's DMX cable through its squares in address order, from ● to ■">${flRoute ? '☑' : '☐'} ROUTING</button></div>
+      <button type="button" class="sel-chip${flRoute ? ' on' : ''}" data-fl-act="route" title="Draw each universe's DMX cable through its squares in address order, from ● to ■">${flRoute ? '☑' : '☐'} ROUTING</button>
+      <button class="btn btn-small" data-fl-act="plan" ${l.squares.length ? 'title="Show this layout as a plan to print or save as a PDF: the drawing, and a table of every square"' : 'disabled title="This layout has no squares yet"'}>⎙ PRINT PLAN</button></div>
       ${flModeBar(all)}${flFormHtml(l)}
       ${picked ? `<div class="banner info fl-placing">Placing <b>${esc(flName(picked))}</b> (universe ${picked.universe || '?'}, address ${picked.f.start ?? '—'}): tap the square where it hangs. <button class="btn btn-small" data-fl-act="unpick">Cancel</button></div>` : ''}
       ${sqp && st ? `<div class="fl-sqinfo"><b>U${sqp.universe} · ${sqp.address}</b> <span class="${st.state === 'ok' ? 'fl-ok' : st.state === 'empty' || st.state === 'away' ? 'muted' : 'fx-warn'}">${esc(st.text)}</span>
@@ -522,6 +523,7 @@ flEls.body.addEventListener('click', ev => {
     else if (act === 'del-sq') { const gone = new Set(flSel); flSel = []; flSave({ ...l, squares: l.squares.filter(s => !gone.has(`${s.x},${s.y}`)) }, `Deleted ${gone.size} square${gone.size === 1 ? '' : 's'}.`); return; }
     else if (act === 'sel-all') flSel = flSel.length === l.squares.length ? [] : flOrder(l.squares, 'rows', 'tl').map(s => `${s.x},${s.y}`);
     else if (act === 'route') { flRoute = !flRoute; save('fxLayout.route', flRoute); }
+    else if (act === 'plan') { flPlanOpen(); return; }
     else if (act === 'identify') { flIdentify = !flIdentify; save('fxLayout.identify', flIdentify); if (!flIdentify) flIdent(null); }
     else if (act === 'hide-placed') { flHidePlaced = !flHidePlaced; save('fxLayout.hidePlaced', flHidePlaced); }
     else if (act === 'filter') flFilter = Number(b.dataset.u);
@@ -707,3 +709,75 @@ function flPointerEnd(ev, cancelled) {
 }
 flEls.body.addEventListener('pointerup', ev => flPointerEnd(ev, false));
 flEls.body.addEventListener('pointercancel', ev => flPointerEnd(ev, true));
+
+// ── The plan: the layout as a sheet to print or save as a PDF ───────────────
+// A white sheet over the page: the drawing (cropped to its squares, scaled to the
+// paper), then a table of every square in universe and address order with the
+// fixture placed on it. PRINT hands it to the browser's print dialog, where "Save
+// as PDF" makes the file; the print styles leave everything but the sheet out.
+// Nothing is sent to any device.
+const FL_PRINT_COLOURS = ['#15803d', '#1d4ed8', '#b45309', '#a21caf', '#0f766e', '#b91c1c', '#4d7c0f', '#6d28d9'];
+function flPlanHtml(l) {
+  const all = flFixtures(), byUid = new Map(all.map(x => [x.f.uid, x]));
+  const unis = [...new Set(l.squares.map(s => s.universe))].sort((a, b) => a - b);
+  const col = u => FL_PRINT_COLOURS[unis.indexOf(u) % FL_PRINT_COLOURS.length];
+  const C = 100, x0 = Math.min(...l.squares.map(s => s.x)), y0 = Math.min(...l.squares.map(s => s.y));
+  const w = (Math.max(...l.squares.map(s => s.x)) - x0 + 1) * C, h = (Math.max(...l.squares.map(s => s.y)) - y0 + 1) * C;
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const rows = [...l.squares].sort((a, b) => a.universe - b.universe || a.address - b.address).map(s => {
+    const uid = flPlaced[flSqKey(s)] || '', st = flSquareState(s, byUid), x = st.x;
+    return { s, uid, x, state: st.state, name: x ? flName(x) : '', text: st.state === 'ok' ? 'On address' : st.state === 'empty' ? '' : st.state === 'away' ? 'Placed, not in this read' : st.text };
+  });
+  const sq = rows.map(({ s, x, uid }) => {
+    const px = (s.x - x0) * C, py = (s.y - y0) * C, c = col(s.universe);
+    return `<g><rect x="${px + 5}" y="${py + 5}" width="${C - 10}" height="${C - 10}" rx="6" fill="${uid ? '#eef6ee' : '#fff'}" fill-opacity=".85" stroke="${c}" stroke-width="${uid ? 3 : 1.5}"/>
+      <text x="${px + 11}" y="${py + 23}" font-size="14" font-weight="700" fill="${c}">U${s.universe}</text>
+      <text x="${px + C / 2}" y="${py + 58}" font-size="30" font-weight="700" text-anchor="middle" fill="#111">${s.address}</text>
+      <text x="${px + C / 2}" y="${py + 80}" font-size="11" text-anchor="middle" fill="#444">${esc(cut(x ? flName(x) : s.label || (s.footprint ? s.footprint + ' ch' : ''), 15))}</text></g>`;
+  }).join('');
+  const route = !flRoute ? '' : unis.map(u => {
+    const seq = l.squares.filter(s => s.universe === u).sort((a, b) => a.address - b.address);
+    if (seq.length < 2) return '';
+    const pt = s => [(s.x - x0) * C + C / 2, (s.y - y0) * C + C / 2];
+    return `<polyline points="${seq.map(s => pt(s).join(',')).join(' ')}" fill="none" stroke="${col(u)}" stroke-opacity=".55" stroke-width="5" stroke-linejoin="round"/>`;
+  }).join('');
+  const ends = !flRoute ? '' : unis.map(u => {
+    const seq = l.squares.filter(s => s.universe === u).sort((a, b) => a.address - b.address);
+    if (seq.length < 2) return '';
+    const at = s => [(s.x - x0) * C + C - 18, (s.y - y0) * C + 18], [sx, sy] = at(seq[0]), [ex, ey] = at(seq[seq.length - 1]);
+    return `<g fill="${col(u)}"><circle cx="${sx}" cy="${sy}" r="6"/><rect x="${ex - 5}" y="${ey - 5}" width="10" height="10"/></g>`;
+  }).join('');
+  const placed = rows.filter(r => r.uid).length;
+  const legend = unis.map(u => { const n = l.squares.filter(s => s.universe === u); return `<span><i style="background:${col(u)}"></i>Universe ${u}: ${n.length} fixture${n.length === 1 ? '' : 's'}, to channel ${Math.max(...n.map(s => s.address + Math.max(s.footprint, 1) - 1))}</span>`; }).join('');
+  const table = rows.map(({ s, x, uid, name, text, state }) => `<tr><td style="color:${col(s.universe)}"><b>${s.universe}</b></td><td><b>${s.address}</b></td>
+    <td>${s.footprint ? `${s.address}–${s.address + s.footprint - 1}` : ''}</td><td>${s.footprint || ''}</td><td>${esc(s.label || '')}</td>
+    <td>${esc(name)}</td><td>${esc(x ? x.f.model || '' : '')}</td><td>${esc(x ? x.f.personalityName || (x.f.personality ? 'mode ' + x.f.personality : '') : '')}</td>
+    <td class="mono">${esc(uid)}</td><td class="${state === 'ok' ? 'ok' : ''}">${esc(text)}</td></tr>`).join('');
+  const when = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `<div class="fl-plan-bar"><button class="btn btn-primary" data-fl-plan="print" title="Opens the print dialog: choose Save as PDF there for a file">⎙ PRINT / SAVE AS PDF</button><button class="btn" data-fl-plan="close">✕ CLOSE</button>
+      <span>Landscape paper suits most layouts. The plan shows fixtures as of the last Read fixtures.</span></div>
+    <div class="fl-plan-sheet"><div class="fl-plan-head"><h1>${esc(l.name)}</h1><div>${l.squares.length} fixture position${l.squares.length === 1 ? '' : 's'} · ${placed} placed · ${esc(when)} · Lighting Network Tools</div></div>
+    <div class="fl-plan-legend">${legend}${flRoute ? '<span>● first address on a universe, ■ last</span>' : ''}</div>
+    <svg class="fl-plan-svg" viewBox="0 0 ${w} ${h}" style="max-width:${w * 1.1}px" font-family="Helvetica, Arial, sans-serif">${route}${sq}${ends}</svg>
+    <table><thead><tr><th>Universe</th><th>Address</th><th>Channels</th><th>Ch</th><th>Label</th><th>Fixture</th><th>Model</th><th>Mode</th><th>RDM UID</th><th>Status</th></tr></thead><tbody>${table}</tbody></table></div>`;
+}
+function flPlanClose() { const e = document.getElementById('flPlan'); if (e) e.remove(); document.body.classList.remove('fl-plan-open'); }
+function flPlanOpen() {
+  const l = flLayout();
+  if (!l || !l.squares.length) return;
+  flPlanClose();
+  const e = document.createElement('div');
+  e.id = 'flPlan';
+  e.innerHTML = flPlanHtml(l);
+  e.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-fl-plan]');
+    if (!b) return;
+    if (b.dataset.flPlan === 'close') flPlanClose();
+    else if (typeof window.print === 'function') window.print();
+    else flNote('This browser cannot print from the page.');
+  });
+  document.body.appendChild(e);
+  document.body.classList.add('fl-plan-open');
+  e.scrollTop = 0;
+}
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.getElementById('flPlan')) flPlanClose(); });

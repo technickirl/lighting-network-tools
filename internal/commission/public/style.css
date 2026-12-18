@@ -609,6 +609,31 @@ span.grp-cell { cursor: default; }
 .fl-ghost { position: absolute; width: 62px; height: 62px; margin: 3px; box-sizing: border-box; border: 2px dashed var(--info); border-radius: 4px; pointer-events: none; z-index: 3; }
 .fl-ghost.bad { border-color: var(--error); }
 .fl-box { position: absolute; border: 1px solid var(--info); background: rgba(96,165,250,.12); pointer-events: none; z-index: 4; }
+/* The layout as a plan to print (fx-layout.js): a white sheet over the page; printing shows only the sheet */
+#flPlan { position: fixed; inset: 0; z-index: 200; overflow: auto; background: #d4d4d8; color: #111; font-family: Helvetica, Arial, sans-serif; }
+.fl-plan-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; background: var(--surface); color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+.fl-plan-sheet { background: #fff; max-width: 1100px; margin: 16px auto; padding: 24px 28px; box-shadow: 0 2px 12px rgba(0,0,0,.3); }
+.fl-plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid #111; padding-bottom: 6px; font-size: 12px; color: #444; }
+.fl-plan-sheet h1 { margin: 0; font-size: 22px; color: #111; letter-spacing: 0; text-transform: none; }
+.fl-plan-legend { display: flex; gap: 6px 18px; flex-wrap: wrap; margin: 10px 0; font-size: 12px; }
+.fl-plan-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; }
+.fl-plan-svg { display: block; width: 100%; height: auto; max-height: 150mm; margin: 0 auto 14px; }
+.fl-plan-sheet table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.fl-plan-sheet th, .fl-plan-sheet td { text-align: left; padding: 3px 6px; border-bottom: 1px solid #ccc; color: #111; background: none; }
+.fl-plan-sheet th { border-bottom: 1.5px solid #111; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.fl-plan-sheet td.mono { font-family: var(--mono); font-size: 10px; }
+.fl-plan-sheet td.ok { color: #15803d; }
+.fl-plan-sheet tr { break-inside: avoid; }
+.fl-plan-sheet thead { display: table-header-group; }
+body.fl-plan-open { overflow: hidden; }
+@media print {
+  @page { size: landscape; margin: 10mm; }
+  body.fl-plan-open { overflow: visible; background: #fff; }
+  body.fl-plan-open > *:not(#flPlan) { display: none !important; }
+  #flPlan { position: static; overflow: visible; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .fl-plan-bar { display: none; }
+  .fl-plan-sheet { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+}
 .ru-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; padding: 4px 0 10px; }
 .ru-tile { position: relative; background: var(--raised); border: 1px solid var(--border2); border-radius: 4px; padding: 8px 10px; cursor: pointer; font-family: var(--mono); -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .ru-tile:hover { border-color: var(--muted); }
