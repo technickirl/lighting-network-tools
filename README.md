@@ -83,7 +83,7 @@ conventions and how releases are made.
 
 ## Credits
 
-Written by Nick Malbon and Alex Mead. MIT licence.
+Written by Nick Malbon and Alex Mead. Layout tools and visual improvements by Tom Crosbie. MIT licence.
 
 Bug reports and pull requests are welcome. To report a security problem, please use
 GitHub's private "Report a vulnerability" on this repository instead of a public issue.
