@@ -49,6 +49,12 @@ const testGDTF = `<?xml version="1.0" encoding="UTF-8"?>
     </DMXChannels>
    </DMXMode>
   </DMXModes>
+  <Protocols>
+   <FTRDM ManufacturerID="0x7A70" DeviceModelID="0x0041">
+    <SoftwareVersionID Value="0x1"><DMXPersonality Value="0x1" DMXMode="Basic"/><DMXPersonality Value="0x2" DMXMode="Cells"/><DMXPersonality Value="0x3" DMXMode="Cells"/></SoftwareVersionID>
+    <SoftwareVersionID Value="0x2"><DMXPersonality Value="0x1" DMXMode="Basic"/><DMXPersonality Value="0x2" DMXMode="Cells"/><DMXPersonality Value="0x3" DMXMode="Basic"/></SoftwareVersionID>
+   </FTRDM>
+  </Protocols>
  </FixtureType>
 </GDTF>`
 
@@ -165,6 +171,22 @@ func TestGDTFRoute(t *testing.T) {
 	if code, _ := post(file); code != 200 || len(o.profiles) != 2 {
 		t.Errorf("again: %d, %d profiles", code, len(o.profiles))
 	}
+	// An edit from the page (name and channels only) keeps the RDM details; fewer channels drops them.
+	save := func(channels string) *ProfileRDM {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/sacn/out/profiles/save", strings.NewReader(`{"name":"Acme Test Wash 400 Basic","channels":`+channels+`}`)))
+		if w.Code != 200 {
+			t.Fatalf("save: %d %s", w.Code, w.Body)
+		}
+		return o.profile("Acme Test Wash 400 Basic").RDM
+	}
+	six := `[{"type":"dimmer"},{"type":"red"},{"type":"pan"},{"type":"pan","fine":true},{"type":"other"},{"type":"other"}]`
+	if r := save(six); r == nil || r.ModelID != 0x41 {
+		t.Errorf("an edit lost the RDM details: %+v", r)
+	}
+	if r := save(`[{"type":"dimmer"}]`); r != nil {
+		t.Errorf("a profile with other channels kept the RDM details: %+v", r)
+	}
 	o.mu.Lock()
 	o.profiles = nil
 	o.loaded = false
@@ -176,5 +198,38 @@ func TestGDTFRoute(t *testing.T) {
 	}
 	if code, body := post([]byte("nope")); code != 400 || !strings.Contains(body, "not a zip") {
 		t.Errorf("bad file: %d %s", code, body)
+	}
+}
+
+func TestGDTFRDM(t *testing.T) {
+	g, err := ReadGDTF(gdtfZip(t, "description.xml", testGDTF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.RDM != "7A70:0041, personality known for 2 of 2" {
+		t.Errorf("RDM = %q", g.RDM)
+	}
+	for _, p := range g.Profiles {
+		want := map[string]int{"Basic": 1, "Cells": 2}[p.RDM.Mode]
+		// Personality 3 is Cells in one software version and Basic in the other: neither gets it.
+		if p.RDM.ManufacturerID != 0x7A70 || p.RDM.ModelID != 0x41 || len(p.RDM.Personalities) != 1 || p.RDM.Personalities[0] != want {
+			t.Errorf("%s: RDM = %+v", p.Name, *p.RDM)
+		}
+	}
+	// A maker ID of 0 is a file with the RDM part left empty.
+	g, err = ReadGDTF(gdtfZip(t, "description.xml", strings.Replace(testGDTF, `ManufacturerID="0x7A70"`, `ManufacturerID="0x0"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.RDM != "" || g.Profiles[0].RDM != nil {
+		t.Errorf("maker 0: RDM = %q, %+v", g.RDM, g.Profiles[0].RDM)
+	}
+	for in, want := range map[string]int{"0x4F75": 0x4F75, "4f75": 0x4F75, "0X10": 16} {
+		if n, ok := gdtfHex(in); !ok || n != want {
+			t.Errorf("gdtfHex(%q) = %d, %v", in, n, ok)
+		}
+	}
+	if _, ok := gdtfHex("none"); ok {
+		t.Error("gdtfHex took a word")
 	}
 }

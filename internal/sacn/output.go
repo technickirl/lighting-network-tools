@@ -101,6 +101,33 @@ type Profile struct {
 	Name     string    `json:"name"`
 	Channels []Channel `json:"channels"`
 	BuiltIn  bool      `json:"builtIn,omitempty"`
+	// RDM says which fixture this profile is, from the GDTF file it came from.
+	RDM *ProfileRDM `json:"rdm,omitempty"`
+}
+
+// ProfileRDM is how a fixture read over RDM is known to be a profile: its maker and
+// model IDs, and the personality numbers that are this mode. Personalities is empty
+// when the file does not say, or its software versions disagree.
+type ProfileRDM struct {
+	ManufacturerID int    `json:"manufacturerId"`
+	ModelID        int    `json:"modelId"`
+	Personalities  []int  `json:"personalities"`
+	Mode           string `json:"mode"` // the DMX mode's name in the file
+}
+
+func (r *ProfileRDM) valid() bool {
+	if r.ManufacturerID < 1 || r.ManufacturerID > 0xFFFF || r.ModelID < 0 || r.ModelID > 0xFFFF || len(r.Personalities) > 255 || len(r.Mode) > 200 {
+		return false
+	}
+	if r.Personalities == nil {
+		r.Personalities = []int{}
+	}
+	for _, n := range r.Personalities {
+		if n < 1 || n > 255 {
+			return false
+		}
+	}
+	return true
 }
 
 func chans(types ...string) []Channel {
@@ -168,6 +195,9 @@ func (p *Profile) validate() error {
 		}
 	}
 	p.BuiltIn = false
+	if p.RDM != nil && !p.RDM.valid() {
+		return fmt.Errorf("the profile's RDM details are not ones a fixture can have")
+	}
 	return nil
 }
 
@@ -1086,6 +1116,11 @@ func mountOutput(mux *http.ServeMux) {
 			replaced := false
 			for i := range o.profiles {
 				if strings.EqualFold(o.profiles[i].Name, p.Name) {
+					// An edit on the page sends name and channels only: the profile is still that fixture's mode
+					// while it has as many channels.
+					if p.RDM == nil && len(p.Channels) == len(o.profiles[i].Channels) {
+						p.RDM = o.profiles[i].RDM
+					}
 					o.profiles[i], replaced = p, true
 				}
 			}
@@ -1143,7 +1178,7 @@ func mountOutput(mux *http.ServeMux) {
 		}
 		o.mu.Unlock()
 		luminex.Logf("sACN output: GDTF %q gave %d profile(s), %d left out", g.Fixture, len(saved), len(g.Skipped))
-		writeJSON(w, 200, map[string]any{"out": o.state(), "fixture": g.Fixture, "saved": saved, "skipped": g.Skipped})
+		writeJSON(w, 200, map[string]any{"out": o.state(), "fixture": g.Fixture, "saved": saved, "skipped": g.Skipped, "rdm": g.RDM})
 	})
 	mux.HandleFunc("POST /api/sacn/out/profiles/delete", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

@@ -199,8 +199,17 @@ puts the levels on its DMX outputs, so treat Start like bringing up a fader on a
   profile for each DMX mode, named after the fixture and the mode. Channel types, 16-bit pairs, default
   and highlight levels come from the file; the cells of a batten are numbered; a mode with no dimmer
   starts its colours at zero, so patching it lights nothing. A mode that uses more than one DMX break
-  is left out and named. Wheels, channel sets and macros are not read. Tried only on files made for
-  the tests, not yet on a maker's own file (18 Dec 2026).
+  is left out and named. Wheels, channel sets and macros are not read. The file's RDM details are kept
+  with each profile (maker ID, model ID, and which personality is which mode), and shown beside its
+  name. A fixture read over RDM with those IDs on that personality is then patched with that profile
+  by **Patch** and **Patch all**, ahead of anything made from what the fixture says, and its fixture
+  page names the profile on a **GDTF profile** line. The channel count must agree too: where the file's
+  mode has another count than the fixture reports, the line says so and the profile is not used. A
+  personality that is one mode in one software version and another in the next is not matched (the
+  fixture's software version is not compared), and a file with no personalities in it matches by model
+  and channel count when only one of its modes has that count. Many files leave the RDM part empty;
+  the import note says when. Tried only on files made for the tests, not yet on a maker's own file
+  (18 Dec 2026).
 - **Patch all**: above the Fixtures list there is a button per sACN universe that fixtures were
   read on (`Universe 1 · 5 fixtures`; a universe on two ports or two nodes is one button). It
   patches them all, in address order, and says what it did: how many were patched, how many were

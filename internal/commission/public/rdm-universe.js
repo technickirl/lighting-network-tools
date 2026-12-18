@@ -371,6 +371,7 @@ async function ruBatchOpen(kind) {
   try {
     if (kind === 'personality' || kind === 'readdress') {
       const d = await ruCall(ruFxUrl(first, '/personalities'));
+      ruGdtfNames(first.f, d.personalities);
       if (ruBatch === b) { b.options = d.personalities; b.pers = first.f.personality || (d.personalities[0] || {}).number; }
     } else if (kind === 'setting') {
       const d = await ruCall(ruFxUrl(first, '/details'));
@@ -793,7 +794,7 @@ async function ruEditOpen() {
   if (!x) return;
   const e = p.edit = { start: x.f.start ?? '', label: x.f.label || '', personality: x.f.personality, personalities: null };
   renderRdmUni(true);
-  try { e.personalities = (await ruCall(ruFxUrl(x, '/personalities'))).personalities; }
+  try { e.personalities = ruGdtfNames(x.f, (await ruCall(ruFxUrl(x, '/personalities'))).personalities); }
   catch (err) { e.persError = err.message; }
   if (ruPanel === p && p.edit === e) renderRdmUni(true);
 }
@@ -807,6 +808,22 @@ async function ruEditSave() {
   if (e.personalities && e.personality !== x.f.personality) body.personality = e.personality;
   if (Object.keys(body).length && !(await ruSend(x, body))) return;
   if (ruPanel === p && p.edit === e) { p.edit = null; renderRdmUni(true); }
+}
+
+// A personality the fixture gives no name for takes its mode's name from an imported GDTF file.
+function ruGdtfNames(f, personalities) {
+  if (typeof sacnRdmModeName === 'function') for (const o of personalities || []) if (!o.name) o.name = sacnRdmModeName(f, o.number);
+  return personalities;
+}
+// The fixture page's line on which imported GDTF profile the fixture is: '' when no file for its model is imported.
+function ruGdtfRow(f, row) {
+  if (typeof sacnRdmProfile !== 'function') return '';
+  sacnProfilesWanted(() => renderRdmUni(true));
+  const g = sacnRdmProfile(f);
+  if (!g) return '';
+  if (g.profile) return row('GDTF profile', `<span title="Matched by RDM model and ${g.by === 'personality' ? 'personality' : 'channel count'}: Patch uses this profile">${esc(g.profile.name)}</span>`);
+  if (g.wrong) return row('GDTF profile', `<span title="The fixture's software may be newer or older than the file">${esc(g.wrong.rdm.mode)} has ${g.wrong.channels.length} ch in its GDTF file, the fixture reports ${f.footprint}</span>`, 'bad');
+  return row('GDTF profile', `<span class="muted" title="A GDTF file for this model is imported, but none of its modes is known to be this personality">no mode matches</span>`);
 }
 
 function ruPanelHtml() {
@@ -832,6 +849,7 @@ function ruPanelHtml() {
     ${row('Address', f.start != null ? `${f.start}${end > f.start ? '–' + end : ''}` : '—')}
     ${row('Personality', f.personality ? `${esc(f.personalityName || '')} <span class="muted">${f.personality}/${f.personalities}</span>` : '—')}
     ${row('Label', esc(f.label) || '—')}`}
+    ${ruGdtfRow(f, row)}
     ${d.hours != null ? row('Hours', `${d.hours}${d.lampHours != null ? ` <span class="muted">· lamp ${d.lampHours}</span>` : ''}`) : ''}`;
 
   const settings = (d.settings || []).length ? '<div class="ru-side-sec">SETTINGS</div>' + d.settings.map(s => {

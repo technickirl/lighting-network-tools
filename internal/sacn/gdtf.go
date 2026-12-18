@@ -14,6 +14,10 @@ package sacn
 //	            is one channel per reference, moved by the reference's Break DMXOffset (the cells
 //	            of a batten).
 //
+//	Protocols/FTRDM ManufacturerID, DeviceModelID (hex)
+//	  SoftwareVersionID Value
+//	    DMXPersonality Value (hex), DMXMode: which RDM personality is which mode
+//
 // A profile here is one run of channels on one universe, so a mode that uses more
 // than one DMX break is left out and said so. Wheels, channel sets, relations, macros
 // and 3D models are not read. Written from the published spec and tried on files made
@@ -71,6 +75,71 @@ type GDTFImport struct {
 	Fixture  string    `json:"fixture"`
 	Profiles []Profile `json:"profiles"`
 	Skipped  []string  `json:"skipped"` // modes left out, each with why
+	// RDM says what the file gave to know the fixture by over RDM: "" when nothing,
+	// else "4F75:0301, personalities for 2 of 3 modes".
+	RDM string `json:"rdm"`
+}
+
+// gdtfHex reads a GDTF hex value: "0x4F75", or the digits alone.
+func gdtfHex(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {
+		s = s[2:]
+	}
+	n, err := strconv.ParseUint(s, 16, 32)
+	return int(n), err == nil
+}
+
+// gdtfRDM reads the file's RDM details: the maker and model IDs, and for each DMX
+// mode name the personality numbers that are it. A personality that is one mode in
+// one software version and another mode in the next is left out, as the fixture's
+// software version is not known when matching. ok is false when the file gives no
+// maker ID (many carry 0x0 there).
+func gdtfRDM(ft *gdtfNode) (maker, model int, modes map[string][]int, ok bool) {
+	pr := ft.child("Protocols")
+	if pr == nil {
+		return
+	}
+	rdm := pr.child("FTRDM")
+	if rdm == nil {
+		return
+	}
+	maker, ok1 := gdtfHex(rdm.attr("ManufacturerID"))
+	model, ok2 := gdtfHex(rdm.attr("DeviceModelID"))
+	if !ok1 || !ok2 || maker < 1 || maker > 0xFFFF || model > 0xFFFF {
+		return 0, 0, nil, false
+	}
+	is := map[int]string{} // personality → mode; "" once versions disagree
+	var walk func(n *gdtfNode)
+	walk = func(n *gdtfNode) {
+		for i := range n.Children {
+			c := &n.Children[i]
+			if c.XMLName.Local == "DMXPersonality" {
+				v, vok := gdtfHex(c.attr("Value"))
+				mode := c.attr("DMXMode")
+				if !vok || v < 1 || v > 255 || mode == "" {
+					continue
+				}
+				if was, seen := is[v]; seen && was != mode {
+					is[v] = ""
+				} else {
+					is[v] = mode
+				}
+			}
+			walk(c)
+		}
+	}
+	walk(rdm)
+	modes = map[string][]int{}
+	for v, mode := range is {
+		if mode != "" {
+			modes[mode] = append(modes[mode], v)
+		}
+	}
+	for _, l := range modes {
+		sort.Ints(l)
+	}
+	return maker, model, modes, true
 }
 
 // gdtfAttr maps a GDTF attribute to a channel type and a short name.
@@ -265,6 +334,7 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 		return nil, fmt.Errorf("%s: the file has no DMX modes", fixture)
 	}
 	geometries := ft.child("Geometries")
+	maker, model, rdmModes, hasRDM := gdtfRDM(ft)
 	used := map[string]bool{}
 	for mi, mode := range modes.all("DMXMode") {
 		modeName := mode.attr("Name")
@@ -416,6 +486,13 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 			tail := " (" + strconv.Itoa(n) + ")"
 			p.Name = clip(p.Name, 80-len(tail)) + tail
 		}
+		if hasRDM {
+			pers := rdmModes[mode.attr("Name")]
+			if pers == nil {
+				pers = []int{}
+			}
+			p.RDM = &ProfileRDM{ManufacturerID: maker, ModelID: model, Personalities: pers, Mode: clip(modeName, 200)}
+		}
 		if err := p.validate(); err != nil {
 			skip(err.Error())
 			continue
@@ -424,6 +501,15 @@ func ReadGDTF(file []byte) (*GDTFImport, error) {
 		out.Profiles = append(out.Profiles, p)
 	}
 	sort.SliceStable(out.Profiles, func(i, j int) bool { return len(out.Profiles[i].Channels) < len(out.Profiles[j].Channels) })
+	if hasRDM {
+		with := 0
+		for _, p := range out.Profiles {
+			if len(p.RDM.Personalities) > 0 {
+				with++
+			}
+		}
+		out.RDM = fmt.Sprintf("%04X:%04X, personality known for %d of %d", maker, model, with, len(out.Profiles))
+	}
 	if len(out.Profiles) == 0 {
 		return nil, fmt.Errorf("%s: no mode could be used (%s)", fixture, strings.Join(out.Skipped, "; "))
 	}
