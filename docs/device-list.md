@@ -137,3 +137,12 @@ Still to check: the Gen1 IP-change call by this build (the Node
 iptop2 used it in June 2026), Gen1 LED / identify writes, GigaCore Gen2
 settings from the spec, a LumiNode factory
 reset, and Windows discovery.
+
+## Switch port strip
+
+`GET /api/switch/{id}/ports` (`switchports.go`) answers `{id, ports:[{port, legend, link, speed, disabled, group, color,
+trunk, poe}]}` for the strip under a GigaCore's row, kept for 8 s per switch, and 409 while a job has the switch. Reads
+only. Gen2: `GET /api/ports/port` (`link_state`, `enabled`, `member_of`), `/api/groups/group` (names and colours) and
+`/api/poe/ports` (`indication`; a switch that does not answer it is not asked again), all from the WebApi 1.5.0 spec.
+Gen1: `/config/groups` for each port's group, and `/config/ports`, whose fields after the port number are not known:
+one that reads exactly `Up` or `Down` is taken as the link. Not yet read from a real switch of either kind (18 Dec 2026).

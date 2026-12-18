@@ -723,6 +723,7 @@ func Mount(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("POST /api/reset", handleReset)
 	mux.HandleFunc("POST /api/job/password", handlePassword)
 	mux.HandleFunc("GET /api/device/{id}", handleDevice)
+	mux.HandleFunc("GET /api/switch/{id}/ports", handleSwitchPorts)
 	mux.HandleFunc("POST /api/device/add", handleAddDevice)
 	mux.HandleFunc("POST /api/device/{id}/ticked", handleTicked)
 	mux.HandleFunc("POST /api/ticked", handleTickedMany)
