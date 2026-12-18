@@ -124,13 +124,17 @@ empty grid selects what the box touches. **UNPLACE** sends the selected back to 
 cable through the fixtures in address order, from ● to ■. The layout is one drawing of the whole rig, kept by the tool by
 RDM UID (`GET`/`POST /api/fixture-layout`, `fixture-layout.json` beside the group profiles; `LUMINEX_LAYOUT_FILE` moves
 it), so the laptop and an iPad share it; fixtures read on other universes show dimmed and cannot be moved from here.
+**ALL UNIVERSES** puts the fixtures of every universe read on the page on the layout together, each square marked with its
+universe (`U5` for sACN 5, `A5` for Art-Net 5) and each universe's cable route in its own colour: they are moved, selected
+and acted on together. Read each universe first (pick it, RDM on, Read fixtures); the buttons above the list still act on
+the picked universe.
 Placing, moving and unplacing send nothing to any fixture.
 
 **Addressing by position**: READDRESS… has an order. *Patch order* is as before; *As selected* numbers them in the order
 they were selected; the four layout orders go across the rows or down the columns, straight or snaking (every other line
 backwards, so the cable never runs back), from the corner picked. Opened from the layout view it starts on *snake along
 the rows, from top left*. The squares then show old → new and the route in the new order, before anything is sent;
-selected fixtures that are not on the layout stop a layout order and are counted. The writes are READDRESS's own (one RDM
+selected fixtures that are not on the layout stop a layout order and are counted. With fixtures of several universes selected, each universe is numbered on its own from the same start address, in the same order, and the preview lists them universe by universe; overlaps are checked within each universe. The writes are READDRESS's own (one RDM
 SET per fixture, refused under `DRY_RUN=1`). Tried on the fake node only, with a mouse; not yet on real fixtures or by
 touch on an iPad (18 Dec 2026).
 

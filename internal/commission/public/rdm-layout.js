@@ -15,8 +15,11 @@
 //    squares show old → new and the cable route before anything is sent.
 //
 // Positions are kept by the tool, by RDM UID (/api/fixture-layout), one layout
-// for the whole rig: fixtures read on other universes show dimmed, so a cell is
-// never used twice. Moving a square sends nothing to any fixture.
+// for the whole rig. With ALL UNIVERSES on, the fixtures of every universe read
+// on this page are on it together, each marked with its universe, and READDRESS
+// numbers each universe on its own. With it off, the other universes' fixtures
+// show dimmed, so a cell is never used twice. Moving a square sends nothing to
+// any fixture.
 
 const RL_CELL = 68;          // px per grid cell
 let rlPos = {};              // uid → { x, y }
@@ -72,6 +75,7 @@ function rlSort(items, order, corner) {
 
 // Every fixture read on the page's other universes, for the dimmed squares.
 function rlOthers(list) {
+  if (ruAllUni) return [];
   const mine = new Set(list.map(x => x.f.uid)), out = [];
   for (const u of ruUniverses()) {
     if (u.key === ruPick) continue;
@@ -80,13 +84,18 @@ function rlOthers(list) {
   return out;
 }
 
+// A universe's short tag and colour on the layout (U5 for sACN 5, A5 for Art-Net 5).
+const RL_COLOURS = ['#22c55e', '#60a5fa', '#f59e0b', '#e879f9', '#2dd4bf', '#f87171', '#a3e635', '#c4b5fd'];
+function rlUniTag(u) { return (u.kind === 'sacn' ? 'U' : 'A') + u.n; }
+function rlColour(u) { const i = ruUniverses().findIndex(o => o.key === u.key); return RL_COLOURS[(i < 0 ? 0 : i) % RL_COLOURS.length]; }
+
 function rlSquare(x, o) {
   const { f, why, key } = x, on = ruSel.has(key), st = ruFxStatus[key];
   const cls = ['rl-sq', f.error ? 'err' : why.length ? 'clash' : '', on ? 'sel' : '', ruPanel && ruPanel.key === key ? 'open' : '', o.moving ? 'moving' : ''].filter(Boolean).join(' ');
   const addr = o.plan ? `<span class="rl-was">${f.start ?? '—'}→</span>${o.plan.start}` : f.start != null ? f.start : '—';
   const title = `${f.model || f.uid}${f.label ? ' · ' + f.label : ''} · ${f.footprint || 0} ch · ${ruWhere(x)} · UID ${f.uid}${why.length ? ' · ' + why.join('. ') : ''} · tap to select, drag to move, double-tap for the fixture page`;
   return `<div class="${cls}" data-rl-sq="${esc(key)}" title="${esc(title)}"${o.at ? ` style="left:${o.at.x * RL_CELL}px;top:${o.at.y * RL_CELL}px"` : ''}>
-    ${o.n ? `<span class="rl-n">${o.n}</span>` : ''}${f.identify ? '<span class="rl-id">ID</span>' : ''}
+    ${o.n ? `<span class="rl-n">${o.n}</span>` : ''}${ruAllUni ? `<span class="rl-u" style="color:${rlColour(x.u)}">${esc(rlUniTag(x.u))}</span>` : ''}${f.identify ? '<span class="rl-id">ID</span>' : ''}
     <b>${addr}</b><span>${esc(f.label || f.model || f.uid)}</span>
     ${st ? `<i class="rl-st rl-st-${st.state}">${esc(st.state === 'busy' ? '…' : st.text)}</i>` : ''}</div>`;
 }
@@ -107,15 +116,16 @@ function ruLayoutHtml(list) {
   const all = [...placed.map(x => rlPos[x.f.uid]), ...others.map(o => rlPos[o.x.f.uid])];
   const cols = Math.min(rlCols, Math.max(12, ...all.map(p => p.x + 3))), rows = Math.min(rlRows, Math.max(5, ...all.map(p => p.y + 3)));
 
-  // The cable route: the planned order while READDRESS is open, else the addresses as they are.
+  // The cable route, one per universe: the planned order while READDRESS is open, else the addresses as they are.
   let route = '';
   if (rlRoute) {
     const seq = (plan ? plan.rows.map(r => r.x) : placed.filter(x => x.f.start != null && !x.f.error).sort((a, c) => a.f.start - c.f.start)).filter(x => rlPos[x.f.uid]);
-    if (seq.length > 1) {
-      const pt = x => `${rlPos[x.f.uid].x * RL_CELL + RL_CELL / 2},${rlPos[x.f.uid].y * RL_CELL + RL_CELL / 2}`;
-      const [sx, sy] = pt(seq[0]).split(','), [ex, ey] = pt(seq[seq.length - 1]).split(',');
-      route = `<svg class="rl-route${plan ? ' plan' : ''}" width="${cols * RL_CELL}" height="${rows * RL_CELL}"><polyline points="${seq.map(pt).join(' ')}"/><circle cx="${sx}" cy="${sy}" r="6"/><rect x="${ex - 5}" y="${ey - 5}" width="10" height="10"/></svg>`;
-    }
+    const pt = x => [rlPos[x.f.uid].x * RL_CELL + RL_CELL / 2, rlPos[x.f.uid].y * RL_CELL + RL_CELL / 2];
+    const lines = [...new Set(seq.map(x => x.u.key))].map(k => seq.filter(x => x.u.key === k)).filter(l => l.length > 1).map(l => {
+      const [sx, sy] = pt(l[0]), [ex, ey] = pt(l[l.length - 1]), c = ruAllUni ? rlColour(l[0].u) : plan ? 'var(--accent)' : 'var(--ok)';
+      return `<g stroke="${c}" fill="${c}"><polyline points="${l.map(x => pt(x).join(',')).join(' ')}"/><circle cx="${sx}" cy="${sy}" r="6"/><rect x="${ex - 5}" y="${ey - 5}" width="10" height="10"/></g>`;
+    });
+    if (lines.length) route = `<svg class="rl-route${plan ? ' plan' : ''}" width="${cols * RL_CELL}" height="${rows * RL_CELL}">${lines.join('')}</svg>`;
   }
   const sel = ruSelected(list).filter(x => rlPos[x.f.uid]);
   const bar = `<div class="rl-bar">
@@ -123,6 +133,7 @@ function ruLayoutHtml(list) {
     <label class="muted">per row <input class="ru-num" type="number" inputmode="numeric" min="1" max="${rlCols}" value="${rlPerRow}" data-rl-in="perrow" title="How many PLACE ALL puts in a row"></label>
     <button class="btn btn-small" data-rl-act="unplace" ${bz || (sel.length ? `title="Take the ${sel.length} selected fixture${sel.length === 1 ? '' : 's'} off the grid, back to the tray, at once. Nothing is sent to them."` : 'disabled title="Select fixtures on the grid first"')}>UNPLACE ${sel.length}</button>
     <button type="button" class="sel-chip${rlRoute ? ' on' : ''}" data-rl-act="route" title="Draw the DMX cable through the fixtures in address order, from ● to ■. While READDRESS is open it shows the new order.">${rlRoute ? '☑' : '☐'} ROUTING</button>
+    <button type="button" class="sel-chip${ruAllUni ? ' on' : ''}" data-rl-act="all" ${bz || `title="${ruAllUni ? 'Back to the picked universe only' : 'Work on the fixtures of every universe read on this page at once: move and select them together. READDRESS then numbers each universe on its own, from the same start address.'}"`}>${ruAllUni ? '☑' : '☐'} ALL UNIVERSES</button>
     <span class="muted">${placed.length} of ${mine.length} placed${others.length ? ` · ${others.length} from other universes, dimmed` : ''}</span></div>`;
   const trayHtml = tray.length ? `<div class="rl-tray"><span class="muted">Not placed: drag onto the grid</span>${tray.map(x => rlSquare(x, opt(x))).join('')}</div>` : '';
   const dim = others.map(({ x, u }) => `<div class="rl-sq other" style="left:${rlPos[x.f.uid].x * RL_CELL}px;top:${rlPos[x.f.uid].y * RL_CELL}px" title="${esc(`${x.f.model || x.f.uid}${x.f.label ? ' · ' + x.f.label : ''} · on ${u.label}: pick that universe to move or address it`)}"><b>${x.f.start ?? '—'}</b><span>${esc(u.label)}</span></div>`).join('');
@@ -275,7 +286,8 @@ ruEls.body.addEventListener('click', ev => {
   const b = ev.target.closest('[data-rl-act]');
   if (!b || b.disabled) return;
   const act = b.dataset.rlAct;
-  if (act === 'route') { rlRoute = !rlRoute; save('rdmUni.route', rlRoute); renderRdmUni(true); }
+  if (act === 'all') { ruAllUni = !ruAllUni; save('rdmUni.allUni', ruAllUni); ruBatch = null; renderRdmUni(true); }
+  else if (act === 'route') { rlRoute = !rlRoute; save('rdmUni.route', rlRoute); renderRdmUni(true); }
   else if (act === 'place') rlPlaceAll();
   else if (act === 'unplace') {
     const uids = ruSelected(ruList()).map(x => x.f.uid).filter(u => rlPos[u]);
