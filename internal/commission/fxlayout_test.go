@@ -44,6 +44,22 @@ func TestFxLayouts(t *testing.T) {
 		}
 	}
 
+	// A fixture with cells is a block: it must hold its cells and not sit on another square.
+	block := FxSquare{X: 4, Y: 4, W: 4, H: 2, Universe: 9, Address: 1, Footprint: 66, Cells: []FxCell{{X: 3, Y: 0, N: 1, Channel: 1}, {X: 2, Y: 0, N: 2, Channel: 9}, {N: 9, Control: true}, {N: 10, Control: true}}}
+	if _, err := saveFxLayout(FxLayout{Name: "Blocks", Squares: []FxSquare{block, {X: 8, Y: 5, Universe: 9, Address: 71}}}); err != nil {
+		t.Errorf("a block beside a square: %v", err)
+	}
+	for want, sq := range map[string][]FxSquare{
+		"two squares are on cell 8, 6": {block, {X: 7, Y: 5, Universe: 9, Address: 71}},
+		"its cells do not fit":         {{X: 0, Y: 0, W: 2, H: 1, Universe: 9, Address: 1, Cells: []FxCell{{X: 2, Y: 0, N: 1}}}},
+		"256 cells in all":             {{X: 0, Y: 0, W: 64, H: 5, Universe: 9, Address: 1}},
+		"off the layout":               {{X: fxLayoutCols - 2, Y: 0, W: 4, H: 1, Universe: 9, Address: 1}},
+	} {
+		if _, err := saveFxLayout(FxLayout{Name: "Bad blocks", Squares: sq}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+
 	// A fixture is on one square at a time.
 	a := "7A70:00000001"
 	if err := placeFx(1, 1, a); err != nil {
@@ -56,13 +72,33 @@ func TestFxLayouts(t *testing.T) {
 		t.Error("a UID that is not one was placed")
 	}
 	f, err := loadFxLayouts()
-	if err != nil || len(f.Layouts) != 1 || len(f.Layouts[0].Squares) != 3 || len(f.Placed) != 1 || f.Placed["1.11"] != a {
+	if err != nil || len(f.Layouts) != 2 || len(f.Layouts[0].Squares) != 3 || len(f.Placed) != 1 || f.Placed["1.11"] != a {
 		t.Fatalf("read back: %+v %v", f, err)
+	}
+	// Several at once: a fixture moves off its old square, and a bad one stops them all.
+	b := "7A70:00000002"
+	if err := placeFxMany([]FxPlace{{1, 1, a}, {1, 11, b}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := placeFxMany([]FxPlace{{2, 503, a}, {1, 600, b}}); err == nil {
+		t.Error("an address past 512 was placed")
+	}
+	if f, _ = loadFxLayouts(); len(f.Placed) != 2 || f.Placed["1.1"] != a || f.Placed["1.11"] != b {
+		t.Fatalf("after placing two: %+v", f.Placed)
+	}
+	if err := placeFxMany([]FxPlace{{1, 1, ""}, {1, 11, a}}); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ = loadFxLayouts(); len(f.Placed) != 1 || f.Placed["1.11"] != a {
+		t.Fatalf("after moving one onto the other: %+v", f.Placed)
 	}
 	if err := placeFx(1, 11, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := deleteFxLayout(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteFxLayout("L2"); err != nil {
 		t.Fatal(err)
 	}
 	if f, _ = loadFxLayouts(); len(f.Layouts) != 0 || len(f.Placed) != 0 {

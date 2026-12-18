@@ -128,8 +128,16 @@ is plugged into another universe, the address did not take, its channel count di
 it shares channels), red when the send failed, grey when the fixture placed there is not in this read. A
 fixture on a port of another universe is still sent the address, with a warning: RDM cannot move it to
 another line. A tap on a placed square identifies its fixture and offers **SEND AGAIN** and **UNLINK**
-(unlinking sends nothing). **LINK MATCHING** marks every unplaced fixture that is already on an empty
-square's universe and address as placed, sending nothing. **ROUTING** draws each universe's cable through its
+(unlinking sends nothing).
+
+**AUTO MATCH** (on by default) fills the layouts in from what RDM already shows: after each read, and each
+change to a layout, every unplaced fixture that is alone on an empty square's universe and address is placed
+there, on every layout, in one request and with nothing sent to any fixture. What is left is the work to do:
+fixtures not yet on a planned address, and squares in orange whose fixture does not match (another universe, a
+different channel count). **Hide matched** (on by default) leaves the fixtures that are placed and on their
+address out of the card list, and the count over it reads "matched" and "to do". Two fixtures on one address
+are both left for the operator. A square unlinked by hand is not matched again until the page is reloaded;
+**LINK MATCHING** does the same once, by hand, and includes those. **ROUTING** draws each universe's cable through its
 squares in address order.
 
 **PRINT PLAN** shows the layout as a sheet to print or save as a PDF: its name and the date, a line per universe
@@ -139,6 +147,27 @@ universe and address order: channels, label, fixture, model, mode, RDM UID and w
 **PRINT / SAVE AS PDF** opens the browser's print dialog, where Save as PDF makes the file; the paper is
 landscape. The fixtures are as of the last Read fixtures. Checked in Chrome on a Mac (18 Dec 2026); not yet
 in the iPad app, whose web view may not offer printing.
+
+**Fixtures with cells.** A fixture whose parts are controlled separately (a panel's zones, a batten's pixels) is
+a block on the layout, as many grid cells wide and high as it has cells, and still one fixture with one address:
+RDM addresses the fixture, never a cell. **BY FIXTURE** draws each as one block with its universe and address;
+**BY CELL** draws its cells, numbered in the fixture's own order with cell 1 marked, and the fixture's universe
+and address on the block's edge. Everything else (placing, moving, the routing, PRINT PLAN) works the same in
+both, and PRINT PLAN prints the view that is showing, with each cell's first DMX channel under its number when
+the layout knows it. Cells come from three places: a grandMA2 layout import, which keeps every sub-fixture's
+cell where the console has it; the
+**cells across × down** fields of GRID…, with the corner cell 1 is in; and a fixture profile imported from a
+GDTF file on sACN › Control, which GRID… and **CELLS…** (for the selected squares) offer by name: the profile
+gives the cells' arrangement, their order, each cell's first channel and the channel count. The GDTF import
+reads a mode's cells from the geometry its channels are repeated on (`Profile.cells`). Checked with a real
+grandMA2 export of 200 Creamsource Vortex 8s in mode 32 (8 cells, 4 × 2) and that fixture's GDTF file, whose
+cell order matched the console's (18 Dec 2026). **Control cells**: a console's cell for the whole fixture (a Vortex's ninth), which its layout
+piles on one spot for every fixture, is kept with its fixture. BY CELL draws it as a small ring on the block;
+**CONTROLS GROUPED** gathers them all in one strip over the drawing instead, in universe and address order, each
+coloured as its fixture's square is, and a tap on one is a tap on that square. PRINT PLAN marks it ◆.
+
+**Zoom.** **−**, **＋** and the percentage (back to full size) zoom the drawing, as do a pinch on a trackpad and ctrl with
+the wheel; **FIT** shows the whole layout. Placing, selecting and moving work at any zoom.
 
 Layouts are made in the tool: **＋ NEW**, then **EDIT LAYOUT**. **GRID…** adds rows × columns of squares from a
 universe and address with a channel count each, numbered across the rows, down the columns or snaking, from
@@ -157,7 +186,7 @@ fixture placed on one layout shows as placed on every layout with that square, a
 leaves the fixture with the old address. The only things sent to a fixture are the address and mode on a
 drop or SEND AGAIN, and identify; under `DRY_RUN=1` nothing is sent and the square is marked placed in
 orange. Checked against the fake node with a mouse (18 Dec 2026); not yet on real fixtures or by touch on an
-iPad, and the grandMA2 import only against RDMrop's sample file.
+iPad. The grandMA2 import was checked against RDMrop's sample file and one real export.
 
 **sACN, View** shows what is arriving on each sACN universe: a chip per universe, wrapping onto more rows, with a dot for its state (green one source, grey nothing
 arriving, amber two sources at the same priority, red could not listen), and for the one picked its source

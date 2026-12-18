@@ -19,8 +19,8 @@ const testGDTF = `<?xml version="1.0" encoding="UTF-8"?>
   <Geometries>
    <Geometry Name="Base"><Axis Name="Yoke"><Beam Name="Head"/></Axis></Geometry>
    <Geometry Name="Bar">
-    <GeometryReference Name="Cell 1" Geometry="Pixel"><Break DMXBreak="1" DMXOffset="2"/></GeometryReference>
-    <GeometryReference Name="Cell 2" Geometry="Pixel"><Break DMXBreak="1" DMXOffset="5"/></GeometryReference>
+    <GeometryReference Name="Cell 1" Geometry="Pixel" Position="{1.0,0,0,0.100}{0,1,0,0}{0,0,1,0}{0,0,0,1}"><Break DMXBreak="1" DMXOffset="2"/></GeometryReference>
+    <GeometryReference Name="Cell 2" Geometry="Pixel" Position="{1.0,0,0,-0.1003}{0,1,0,0}{0,0,1,0}{0,0,0,1}"><Break DMXBreak="1" DMXOffset="5"/></GeometryReference>
    </Geometry>
    <Beam Name="Pixel"/>
   </Geometries>
@@ -231,5 +231,33 @@ func TestGDTFRDM(t *testing.T) {
 	}
 	if _, ok := gdtfHex("none"); ok {
 		t.Error("gdtfHex took a word")
+	}
+}
+
+// A mode whose channels sit on a geometry referenced more than once has cells: where
+// each copy is on the fixture, in the file's order, with its lowest channel.
+func TestGDTFCells(t *testing.T) {
+	g, err := ReadGDTF(gdtfZip(t, "description.xml", testGDTF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range g.Profiles {
+		cells := len(p.Cells)
+		if strings.Contains(p.Name, "Cells") {
+			// Cell 1 is on the right (x +0.1), cell 2 on the left; channels 2-4 and 5-7.
+			want := []ProfileCell{{N: 1, X: 1, Y: 0, Channel: 2}, {N: 2, X: 0, Y: 0, Channel: 5}}
+			if cells != 2 || p.Cells[0] != want[0] || p.Cells[1] != want[1] {
+				t.Errorf("%s: cells %+v, want %+v", p.Name, p.Cells, want)
+			}
+			if err := p.validate(); err != nil {
+				t.Errorf("%s: %v", p.Name, err)
+			}
+		} else if cells != 0 {
+			t.Errorf("%s: a fixture that is one light has cells %+v", p.Name, p.Cells)
+		}
+	}
+	bad := Profile{Name: "x", Channels: chans("dimmer"), Cells: []ProfileCell{{N: 1}, {N: 2}}}
+	if err := bad.validate(); err == nil {
+		t.Error("two cells on one spot passed")
 	}
 }

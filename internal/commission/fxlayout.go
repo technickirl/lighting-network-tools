@@ -33,16 +33,33 @@ const (
 	fxLayoutSquares = 5000 // squares in one layout
 )
 
-// FxSquare is one place on a layout: its cell (X across, Y down, from 0), and the
-// universe and address the fixture there is to have. Footprint is how many channels
-// it takes, 0 when not said.
+// FxSquare is one place on a layout: its top left cell (X across, Y down, from 0),
+// and the universe and address the fixture there is to have. Footprint is how many
+// channels it takes, 0 when not said. A fixture with separately controlled cells (a
+// panel's zones, a batten's pixels) is W cells wide and H high, 1 by 1 when not
+// said, and Cells says which of its cells is where.
 type FxSquare struct {
-	X         int    `json:"x"`
-	Y         int    `json:"y"`
-	Universe  int    `json:"universe"`
-	Address   int    `json:"address"`
-	Footprint int    `json:"footprint"`
-	Label     string `json:"label,omitempty"`
+	X         int      `json:"x"`
+	Y         int      `json:"y"`
+	W         int      `json:"w,omitempty"`
+	H         int      `json:"h,omitempty"`
+	Universe  int      `json:"universe"`
+	Address   int      `json:"address"`
+	Footprint int      `json:"footprint"`
+	Label     string   `json:"label,omitempty"`
+	Cells     []FxCell `json:"cells,omitempty"`
+}
+
+// FxCell is one cell of a fixture: where it is inside the fixture's block (from 0,
+// top left), its number in the fixture's own order, and its first channel within
+// the fixture, 0 when not known. A control cell is the fixture's master (a console's
+// cell for the whole fixture): it has a number but no place of its own in the block.
+type FxCell struct {
+	X       int  `json:"x"`
+	Y       int  `json:"y"`
+	N       int  `json:"n"`
+	Channel int  `json:"channel,omitempty"`
+	Control bool `json:"control,omitempty"`
 }
 
 // FxLayout is one drawing.
@@ -133,8 +150,26 @@ func (l *FxLayout) validate() error {
 	for i := range l.Squares {
 		s := &l.Squares[i]
 		s.Label = strings.TrimSpace(s.Label)
+		if s.W == 0 {
+			s.W = 1
+		}
+		if s.H == 0 {
+			s.H = 1
+		}
+		if s.W < 1 || s.H < 1 || s.W > 64 || s.H > 64 || s.W*s.H > 256 || len(s.Cells) > s.W*s.H+8 {
+			return fmt.Errorf("universe %d, address %d: a fixture is up to 64 cells a side and 256 cells in all", s.Universe, s.Address)
+		}
+		spots := map[[2]int]bool{}
+		for _, c := range s.Cells {
+			if c.X < 0 || c.X >= s.W || c.Y < 0 || c.Y >= s.H || c.N < 1 || c.N > 256 || c.Channel < 0 || c.Channel > 512 || (!c.Control && spots[[2]int{c.X, c.Y}]) {
+				return fmt.Errorf("universe %d, address %d: its cells do not fit a fixture %d by %d", s.Universe, s.Address, s.W, s.H)
+			}
+			if !c.Control {
+				spots[[2]int{c.X, c.Y}] = true
+			}
+		}
 		switch {
-		case s.X < 0 || s.X >= fxLayoutCols || s.Y < 0 || s.Y >= fxLayoutRows:
+		case s.X < 0 || s.X+s.W > fxLayoutCols || s.Y < 0 || s.Y+s.H > fxLayoutRows:
 			return fmt.Errorf("a square at cell %d, %d is off the layout (%d by %d cells)", s.X+1, s.Y+1, fxLayoutCols, fxLayoutRows)
 		case s.Universe < 1 || s.Universe > 63999:
 			return fmt.Errorf("universe %d: universes run from 1 to 63999", s.Universe)
@@ -144,12 +179,18 @@ func (l *FxLayout) validate() error {
 			return fmt.Errorf("universe %d, address %d: its %d channels would run past 512", s.Universe, s.Address, s.Footprint)
 		case len(s.Label) > 40:
 			return fmt.Errorf("a square's label is longer than 40 characters")
-		case cells[[2]int{s.X, s.Y}]:
-			return fmt.Errorf("two squares are on cell %d, %d", s.X+1, s.Y+1)
 		case addrs[[2]int{s.Universe, s.Address}]:
 			return fmt.Errorf("two squares are universe %d, address %d", s.Universe, s.Address)
 		}
-		cells[[2]int{s.X, s.Y}], addrs[[2]int{s.Universe, s.Address}] = true, true
+		addrs[[2]int{s.Universe, s.Address}] = true
+		for y := s.Y; y < s.Y+s.H; y++ {
+			for x := s.X; x < s.X+s.W; x++ {
+				if cells[[2]int{x, y}] {
+					return fmt.Errorf("two squares are on cell %d, %d", x+1, y+1)
+				}
+				cells[[2]int{x, y}] = true
+			}
+		}
 	}
 	return nil
 }
@@ -207,31 +248,54 @@ func deleteFxLayout(id string) error {
 	return writeFxLayouts(f)
 }
 
+// FxPlace is one fixture going on one square.
+type FxPlace struct {
+	Universe int    `json:"universe"`
+	Address  int    `json:"address"`
+	UID      string `json:"uid"`
+}
+
 // placeFx records that the fixture with that UID is on the square at universe and
 // address, taking it off any other square; an empty UID clears the square.
 func placeFx(universe, address int, uid string) error {
+	return placeFxMany([]FxPlace{{universe, address, uid}})
+}
+
+// placeFxMany does several at once, all or none: what auto matching sends.
+func placeFxMany(places []FxPlace) error {
 	fxLayoutMu.Lock()
 	defer fxLayoutMu.Unlock()
-	if universe < 1 || universe > 63999 || address < 1 || address > 512 {
-		return fmt.Errorf("universe %d, address %d is not a square", universe, address)
+	if len(places) > 20000 {
+		return fmt.Errorf("too many fixtures to place at once")
 	}
-	if uid != "" && !fxLayoutUID.MatchString(uid) {
-		return fmt.Errorf("%q is not an RDM UID", uid)
+	for _, p := range places {
+		if p.Universe < 1 || p.Universe > 63999 || p.Address < 1 || p.Address > 512 {
+			return fmt.Errorf("universe %d, address %d is not a square", p.Universe, p.Address)
+		}
+		if p.UID != "" && !fxLayoutUID.MatchString(p.UID) {
+			return fmt.Errorf("%q is not an RDM UID", p.UID)
+		}
 	}
 	f, err := loadFxLayouts()
 	if err != nil {
 		return err
 	}
-	key := strconv.Itoa(universe) + "." + strconv.Itoa(address)
-	if uid == "" {
-		delete(f.Placed, key)
-	} else {
-		for k, v := range f.Placed {
-			if v == uid {
-				delete(f.Placed, k)
-			}
+	at := map[string]string{} // UID → the square it is on
+	for k, v := range f.Placed {
+		at[v] = k
+	}
+	for _, p := range places {
+		key := strconv.Itoa(p.Universe) + "." + strconv.Itoa(p.Address)
+		if p.UID == "" {
+			delete(at, f.Placed[key])
+			delete(f.Placed, key)
+			continue
 		}
-		f.Placed[key] = uid
+		if old, ok := at[p.UID]; ok {
+			delete(f.Placed, old)
+		}
+		delete(at, f.Placed[key])
+		f.Placed[key], at[p.UID] = p.UID, key
 	}
 	return writeFxLayouts(f)
 }
@@ -265,15 +329,17 @@ func handleFxLayouts(w http.ResponseWriter, r *http.Request) {
 		}
 	case "place":
 		var body struct {
-			Universe int    `json:"universe"`
-			Address  int    `json:"address"`
-			UID      string `json:"uid"`
+			FxPlace
+			Places []FxPlace `json:"places"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			fail(err)
 			return
 		}
-		if err := placeFx(body.Universe, body.Address, body.UID); err != nil {
+		if body.Places == nil {
+			body.Places = []FxPlace{body.FxPlace}
+		}
+		if err := placeFxMany(body.Places); err != nil {
 			fail(err)
 			return
 		}

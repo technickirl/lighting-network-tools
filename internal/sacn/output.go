@@ -103,6 +103,19 @@ type Profile struct {
 	BuiltIn  bool      `json:"builtIn,omitempty"`
 	// RDM says which fixture this profile is, from the GDTF file it came from.
 	RDM *ProfileRDM `json:"rdm,omitempty"`
+	// Cells is how the fixture's separately controlled parts (a panel's zones, a
+	// batten's pixels) are laid out in this mode, from its GDTF file; empty for a
+	// fixture that is one light.
+	Cells []ProfileCell `json:"cells,omitempty"`
+}
+
+// ProfileCell is one cell: its number in the maker's order, its column and row
+// on the fixture seen from the front (from 0, top left), and its first channel.
+type ProfileCell struct {
+	N       int `json:"n"`
+	X       int `json:"x"`
+	Y       int `json:"y"`
+	Channel int `json:"channel"`
 }
 
 // ProfileRDM is how a fixture read over RDM is known to be a profile: its maker and
@@ -197,6 +210,16 @@ func (p *Profile) validate() error {
 	p.BuiltIn = false
 	if p.RDM != nil && !p.RDM.valid() {
 		return fmt.Errorf("the profile's RDM details are not ones a fixture can have")
+	}
+	if len(p.Cells) > 256 {
+		return fmt.Errorf("a profile has 256 cells at most")
+	}
+	spots := map[[2]int]bool{}
+	for _, c := range p.Cells {
+		if c.N < 1 || c.N > 256 || c.X < 0 || c.X > 31 || c.Y < 0 || c.Y > 31 || c.Channel < 0 || c.Channel > 512 || spots[[2]int{c.X, c.Y}] {
+			return fmt.Errorf("the profile's cells are not a layout a fixture can have")
+		}
+		spots[[2]int{c.X, c.Y}] = true
 	}
 	return nil
 }
@@ -1120,6 +1143,9 @@ func mountOutput(mux *http.ServeMux) {
 					// while it has as many channels.
 					if p.RDM == nil && len(p.Channels) == len(o.profiles[i].Channels) {
 						p.RDM = o.profiles[i].RDM
+						if p.Cells == nil {
+							p.Cells = o.profiles[i].Cells
+						}
 					}
 					o.profiles[i], replaced = p, true
 				}
