@@ -800,6 +800,25 @@ soEls.importFile.addEventListener('change', async () => {
   } catch (e) { soEls.profileNote.textContent = `› ${file.name} was not imported: ${e.message}`; }
 });
 
+// GDTF: the file goes to the server as it is, which makes a profile for each DMX mode.
+// Its fixture, mode and channel names are text from the file: they go into textContent only.
+$('btnSoGdtf').addEventListener('click', () => $('soGdtfFile').click());
+$('soGdtfFile').addEventListener('change', async () => {
+  const input = $('soGdtfFile'), files = [...input.files], lines = [];
+  input.value = '';
+  for (const file of files) {
+    try {
+      const r = await fetch('/api/sacn/out/profiles/gdtf', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      soApply(d.out);
+      lines.push(`› ${d.fixture}: ${d.saved.length} profile(s) added` + (d.saved.length ? ` (${d.saved.map(n => n.slice(d.fixture.length).trim() || n).join(', ')})` : '') +
+        (d.skipped.length ? `. Left out: ${d.skipped.join('; ')}` : '') + '.');
+    } catch (e) { lines.push(`› ${file.name} was not imported: ${e.message}`); }
+  }
+  soEls.profileNote.textContent = lines.join('\n');
+});
+
 // ─── Bar buttons and tabs ───────────────────────────────────────────────────
 async function soCommand(path, body) {
   soError = '';

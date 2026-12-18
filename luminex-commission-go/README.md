@@ -195,6 +195,12 @@ puts the levels on its DMX outputs, so treat Start like bringing up a fader on a
   typed channels and the standard highlight: dimmer 50%, red, green and blue 100%, cyan, magenta
   and yellow 0. A fixture that answers neither gets plain numbered channels and no highlight until
   they are set in the editor. A profile already saved under that name is used as it is.
+  **Import GDTF…** takes one or more `.gdtf` fixture files (from gdtf-share.com or the maker) and adds a
+  profile for each DMX mode, named after the fixture and the mode. Channel types, 16-bit pairs, default
+  and highlight levels come from the file; the cells of a batten are numbered; a mode with no dimmer
+  starts its colours at zero, so patching it lights nothing. A mode that uses more than one DMX break
+  is left out and named. Wheels, channel sets and macros are not read. Tried only on files made for
+  the tests, not yet on a maker's own file (18 Dec 2026).
 - **Patch all**: above the Fixtures list there is a button per sACN universe that fixtures were
   read on (`Universe 1 · 5 fixtures`; a universe on two ports or two nodes is one button). It
   patches them all, in address order, and says what it did: how many were patched, how many were

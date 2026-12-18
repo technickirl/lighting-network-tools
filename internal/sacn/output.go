@@ -856,6 +856,8 @@ func readBody(r *http.Request, v any) error {
 	return json.Unmarshal(b, v)
 }
 
+const gdtfMaxFile = 64 << 20 // a .gdtf with 3D models in it can be tens of MB
+
 // mountOutput registers the controller's API.
 func mountOutput(mux *http.ServeMux) {
 	o := out
@@ -1094,6 +1096,54 @@ func mountOutput(mux *http.ServeMux) {
 			luminex.Logf("sACN output: saved profile %q (%d channels)", p.Name, len(p.Channels))
 			return nil
 		})
+	})
+	// A GDTF file, sent as it is: one profile per DMX mode. A profile of the same name is replaced,
+	// unless patched fixtures would no longer fit.
+	mux.HandleFunc("POST /api/sacn/out/profiles/gdtf", func(w http.ResponseWriter, r *http.Request) {
+		file, err := io.ReadAll(io.LimitReader(r.Body, gdtfMaxFile+1))
+		if err != nil || len(file) > gdtfMaxFile {
+			fail(w, fmt.Errorf("the file could not be read, or is larger than %d MB", gdtfMaxFile>>20))
+			return
+		}
+		g, err := ReadGDTF(file)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		saved := []string{}
+		o.mu.Lock()
+		o.load()
+		for _, p := range g.Profiles {
+			why := ""
+			for _, b := range builtIn {
+				if strings.EqualFold(b.Name, p.Name) {
+					why = "a built-in profile has that name"
+				}
+			}
+			if err := o.refits(p); why == "" && err != nil {
+				why = err.Error()
+			}
+			if why != "" {
+				g.Skipped = append(g.Skipped, p.Name+": "+why)
+				continue
+			}
+			replaced := false
+			for i := range o.profiles {
+				if strings.EqualFold(o.profiles[i].Name, p.Name) {
+					o.profiles[i], replaced = p, true
+				}
+			}
+			if !replaced {
+				o.profiles = append(o.profiles, p)
+			}
+			saved = append(saved, p.Name)
+		}
+		if len(saved) > 0 {
+			o.save("profiles")
+		}
+		o.mu.Unlock()
+		luminex.Logf("sACN output: GDTF %q gave %d profile(s), %d left out", g.Fixture, len(saved), len(g.Skipped))
+		writeJSON(w, 200, map[string]any{"out": o.state(), "fixture": g.Fixture, "saved": saved, "skipped": g.Skipped})
 	})
 	mux.HandleFunc("POST /api/sacn/out/profiles/delete", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
