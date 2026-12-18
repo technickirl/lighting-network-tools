@@ -542,7 +542,7 @@ function renderConfigureList() {
     viewEls.list.innerHTML = `<div class="empty-state">${state.scanning ? 'Scanning the network…' : 'No Luminex devices found yet. Click <strong>Scan</strong>.'}</div>`;
     return;
   }
-  viewEls.list.innerHTML = (window.PortTiles && list.some(d => d.apiKind === 'luminode') ? PortTiles.key() : '') + `<div class="device-list">` + list.map(d => {
+  viewEls.list.innerHTML = (window.PortTiles ? PortTiles.key(list) : '') + `<div class="device-list">` + list.map(d => {
     const t = typeOf(d) || { label: d.typeLabel || d.model, dot: 'dot-unknown' };
     const it = jobItem(d.id);
     let note = '';
