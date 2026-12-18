@@ -136,6 +136,27 @@ pre.txt { font-size: 10px; white-space: pre-wrap; word-break: break-all; color: 
 .node-chips:not(:empty) + .log-line { margin-top: 10px; }
 .node-status { grid-column: 2 / -1; font-size: 12px; color: var(--muted); }
 .node-status:empty { display: none; }
+/* Port tiles: one per DMX port under a LumiNode's row (porttiles.js). */
+.ptiles { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.ptiles:empty { display: none; }
+.ptile { position: relative; width: 44px; height: 40px; display: flex; align-items: flex-end; justify-content: center; padding: 0 0 7px 4px; border: 1px solid var(--border2); border-radius: 3px; background: var(--surface); overflow: hidden; cursor: default; }
+.ptile b { font: 600 13px var(--mono); color: var(--text); }
+.ptile.empty b { color: var(--muted); font-weight: 400; }
+.ptile small { position: absolute; top: 1px; right: 3px; font: 9px var(--mono); color: var(--muted); }
+.ptile-stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--border2); }
+.ptile.rdm::after { content: ''; position: absolute; left: 4px; right: 0; bottom: 0; height: 3px; background: var(--ok); }
+.ptile-led { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #3a3a40; flex: none; }
+.ptile .ptile-led { position: absolute; left: 8px; top: 4px; }
+.ptile-led.data { background: #22d3ee; animation: ptile-pulse 1.2s ease-in-out infinite alternate; }
+.ptile-led.hold { background: var(--warn); }
+.ptile-led.idle { background: #55555c; }
+.ptile-led.broken { background: var(--error); }
+@keyframes ptile-pulse { from { opacity: 1; } to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .ptile-led.data { animation: none; } }
+.ptile-note { font-size: 12px; color: var(--muted); }
+.ptile-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-size: 11px; color: var(--muted); }
+.ptile-key span { display: inline-flex; align-items: center; gap: 5px; }
+.ptile-rdm-key { display: inline-block; width: 14px; height: 3px; background: var(--ok); }
 .add-device { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .add-device input { font: 13px var(--mono); padding: 6px 8px; width: 150px; background: var(--raised); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; }
 .add-device .btn { font-size: 12px; padding: 5px 12px; }
@@ -670,6 +691,7 @@ span.grp-cell { cursor: default; }
 .phone .node-row .device-ip { flex: 1; order: 1; }
 .phone .node-row .btn-configure { order: 1; }
 .phone .node-row .node-status { flex: 0 0 100%; order: 2; }
+.phone .node-row .ptiles { flex: 0 0 100%; order: 2; }
 
 /* Address & reset */
 .phone .scheme-row { gap: 14px; }

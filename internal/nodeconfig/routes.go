@@ -382,6 +382,7 @@ func handlePassword(w http.ResponseWriter, r *http.Request) {
 
 func registerRoutes(mux *http.ServeMux) {
 	handle := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, guardWrites(pattern, h)) }
+	handle("GET /api/node/{ip}/porttiles", handlePortTiles)
 	handle("GET /api/node/{ip}/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		ip := ipParam(w, r)
 		if ip == "" {
