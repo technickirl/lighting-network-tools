@@ -54,6 +54,10 @@ overheard. Its state is kept under `artnet:<ip>`, apart from a LumiNode's at the
 a page gets it over `/api/live` by subscribing with `{type:"subscribe", ip, artnet:true}` (no
 polling); the pushes carry `artnet: true`.
 
+The device list's port tiles read `GET /api/node/{ip}/porttiles` (`internal/nodeconfig/porttiles.go`): one entry per DMX
+port, built from `/api/processblock`, `/api/IO` and `/api/dmx/ports` (`stream_activity_state`, `broken`), kept for 4 s per
+node and answered 409 while a job has the node. Firmware with no `/api/dmx/ports` gives tiles without a data light.
+
 Quick Setup order matters: detach a block's IOs, `DELETE` the block, `PUT`
 the new block, then assign input slot 0 and the DMX output. The device
 tracks IO usage globally and refuses to reuse an IO that is still attached.

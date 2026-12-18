@@ -542,7 +542,7 @@ function renderConfigureList() {
     viewEls.list.innerHTML = `<div class="empty-state">${state.scanning ? 'Scanning the network…' : 'No Luminex devices found yet. Click <strong>Scan</strong>.'}</div>`;
     return;
   }
-  viewEls.list.innerHTML = `<div class="device-list">` + list.map(d => {
+  viewEls.list.innerHTML = (window.PortTiles && list.some(d => d.apiKind === 'luminode') ? PortTiles.key() : '') + `<div class="device-list">` + list.map(d => {
     const t = typeOf(d) || { label: d.typeLabel || d.model, dot: 'dot-unknown' };
     const it = jobItem(d.id);
     let note = '';
@@ -557,9 +557,11 @@ function renderConfigureList() {
       <div class="device-name"><b>${esc(d.name) || '(no name)'}</b> · <span class="mono">${esc(d.serial)}</span> · fw ${esc(d.firmware) || '?'}</div>
       <div class="device-ip">${esc(d.ip) || '?'}${d.prefix ? '/' + d.prefix : ''}</div>
       ${rowConfigure(d, it, 'btn-primary')}
+      ${window.PortTiles ? PortTiles.html(d) : ''}
       <div class="node-status">${note}</div>
     </div>`;
   }).join('') + `</div>`;
+  if (window.PortTiles) PortTiles.tick();
 }
 
 function syncTicks() {

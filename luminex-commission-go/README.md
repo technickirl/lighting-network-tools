@@ -26,6 +26,16 @@ Paired or Sequence, with its third octet, start and name prefix), what to apply
 
 **Node** is one node's configure page, with a chip for every LumiNode in the device list along the top (they wrap onto more rows on a big rig). Click a chip to switch node: the tab you were on (RDM, say) stays. A node has five tabs: **Device** (what it is, Identify, Reboot, name and address; it opens here), **Quick Setup**, **Profiles**, **RDM** and **Advanced** (process blocks, IOs, DMX port state and startup buffers). On the RDM tab each port has an **RDM** tick box: ticked is on; ticking asks first, as discovery can make older fixtures flicker, and unticking turns it off at once. A chip's dot is green when the node can be opened, amber while a job has it and red when it cannot be opened, with the reason in its tooltip. The open node is kept in the page's address, so a reload or a bookmark comes back to it.
 
+**Port tiles.** On All devices, each LumiNode's row has a tile per DMX port (`porttiles.js`): the universe that feeds
+it (`5` for sACN 5, `A5` for Art-Net 5, `HTP` / `BKP` / `SW` / `XF` for a merge block, `IN` for a DMX input, `–` when
+nothing is patched), the port number in the corner, a green bar when RDM is on, a stripe in the process block's colour
+(both colours when it has two) and a light: cyan and pulsing for data coming in, amber when the stream has stopped and the
+port holds its last levels, grey for no data, red for a port the node reports broken. The tooltip gives the long form.
+It only reads: `GET /api/node/<ip>/porttiles` asks the node for `/api/processblock`, `/api/IO` and `/api/dmx/ports`
+every 5 s while All devices is on show, never while a job runs or the page is in the background, and a node that fails
+is asked again after 30 s. The app keeps each node's answer for 4 s, so a laptop and an iPad showing the list share one
+read. Nodes that are unreachable, share an address or are in a job get no tiles. Fakes only so far (18 Dec 2026).
+
 **Groups** reads each GigaCore Gen1's groups (Luminex's name for VLANs): name, VLAN ID, and the ports in each,
 with the colour the switch gives each group (`POST /api/groups/read` sends GET requests to `/config/groups` and
 `/config/ports`). **Name groups** sets names for groups 2 and up on the ticked switches (1 to 16 letters, numbers,
