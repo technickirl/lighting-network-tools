@@ -36,6 +36,7 @@
         <button class="sub-tab" data-view="groups" data-in="devices">Groups</button>
         <button class="sub-tab" data-view="fixtures" data-in="fixtures">All nodes</button>
         <button class="sub-tab" data-view="rdmuni" data-in="fixtures">By universe</button>
+        <button class="sub-tab" data-view="fxlayout" data-in="fixtures">Layout</button>
         <button class="sub-tab" data-view="sacn" data-in="sacn">View</button>
         <button class="sub-tab" data-view="sacnout" data-in="sacn">Control</button>
       </div>
@@ -93,6 +94,17 @@
         <div id="fixturesPatchAll" class="fx-patch-all"><span class="muted">Patch all on sACN control:</span> <button class="btn btn-small" disabled title="Read the fixtures first">Patch all</button></div>
         <div id="fixturesNote" class="log-line"></div>
         <div id="fixturesList"></div>
+      </div>
+    </section>
+
+    <!-- Fixture layout (fx-layout.js): a drawing of the rig, each square with its universe and address; drop a fixture on its square to address it. -->
+    <section id="fxLayoutView" class="step-card hidden">
+      <div class="step-head">Fixture layout <span id="fxLayoutStatus" class="muted"></span></div>
+      <div class="step-body">
+        <div class="muted groups-help">A layout is a drawing of the rig made before the fixtures are addressed: each square is where a fixture hangs, with the universe and address it is to have. Tap a fixture's card (it identifies), then tap its square: the square's address is sent to that fixture over RDM and read back. Fixtures come from the ports with RDM on, as on All nodes.</div>
+        <div id="fxLayoutNote" class="log-line"></div>
+        <input type="file" id="fxLayoutFile" accept=".xml,text/xml,application/xml" class="hidden">
+        <div id="fxLayoutBody"></div>
       </div>
     </section>
 
@@ -382,7 +394,7 @@
 <script src="/groups.js"></script>
 <script src="/fixtures.js"></script>
 <script src="/rdm-universe.js"></script>
-<script src="/rdm-layout.js"></script>
+<script src="/fx-layout.js"></script>
 <script src="/sacn.js"></script>
 <script src="/sacn-out.js"></script>
 <script src="/lan.js"></script>
