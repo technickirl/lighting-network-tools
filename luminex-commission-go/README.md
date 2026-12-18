@@ -166,6 +166,18 @@ piles on one spot for every fixture, is kept with its fixture. BY CELL draws it 
 **CONTROLS GROUPED** gathers them all in one strip over the drawing instead, in universe and address order, each
 coloured as its fixture's square is, and a tap on one is a tap on that square. PRINT PLAN marks it ◆.
 
+**Fixture types.** A square can say what its fixture is: the name of a fixture profile from sACN › Control (import
+the fixture's GDTF file there). A console's layout file does not say what its fixtures are, so the grandMA2 import
+form has a **type** list: the profile gives the channel count and each cell's first channel, by cell number, and the
+cells stay where the console has them, so a fixture hung turned or flipped keeps its own cell order. In EDIT LAYOUT,
+CELLS… with a profile picked (**SET TYPE**) does the same for the selected squares, for a rig of several types;
+squares that already have that type's cells keep their arrangement, the others take the profile's. The type shows in
+the square's tooltip and in PRINT PLAN's table. A placed fixture whose RDM maker and model are not the profile's, or
+whose personality is not one the profile lists, turns its square orange and says why. A cell's column and row on
+import are its rank among the fixture's own cells, so a fixture drawn on its side on the console is still a block
+with no holes. Checked with a real grandMA2 export of 139 Vortex 8s in a four-cell mode, 48 of them turned a
+quarter turn either way (18 Dec 2026); the model and personality checks only against made-up fixtures.
+
 **Zoom.** **−**, **＋** and the percentage (back to full size) zoom the drawing, as do a pinch on a trackpad and ctrl with
 the wheel; **FIT** shows the whole layout. Placing, selecting and moving work at any zoom.
 

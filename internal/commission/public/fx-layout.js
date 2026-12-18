@@ -69,7 +69,28 @@ function flTaken(squares) {
   return t;
 }
 // Profiles imported from GDTF files that say how the fixture's cells are laid out (sACN control keeps them).
-function flCellProfiles() { return typeof so !== 'undefined' && so && so.profiles ? so.profiles.filter(p => p.cells && p.cells.length > 1) : []; }
+// The fixture profiles sACN › Control keeps. That tab loads them when it is opened; until then the Layout tab
+// reads them itself (a GET, which starts nothing).
+let flProfs = null, flProfsAsked = false;
+function flProfiles() {
+  if (typeof so !== 'undefined' && so && so.profiles) return so.profiles;
+  if (!flProfsAsked) { flProfsAsked = true; flCall('/api/sacn/out').then(d => { flProfs = d.profiles || []; flHtml = null; renderFxLayout(true); }).catch(() => { flProfsAsked = false; }); }
+  return flProfs || [];
+}
+const flProfile = name => name ? flProfiles().find(p => p.name === name) : null;
+// A square made the fixture type a profile describes: its name and channel count, and each cell's first
+// channel. A square whose cells are already that type's (the same cell numbers) keeps where they are, since a
+// console's layout knows how each fixture hangs (turned, flipped) and the profile does not. Otherwise the
+// cells become the profile's own arrangement, unless keepOnly (an import never resizes a fixture).
+function flApplyProfile(s, prof, keepOnly) {
+  const pc = prof.cells && prof.cells.length > 1 ? prof.cells : [], pix = flPix(s), out = { ...s, profile: prof.name, footprint: prof.channels.length };
+  const same = pc.length && pix.length === pc.length && pix.every(c => pc.some(q => q.n === c.n));
+  if (same) out.cells = [...pix.map(c => ({ ...c, channel: pc.find(q => q.n === c.n).channel || 0 })), ...flCtl(s)];
+  else if (pc.length && !keepOnly) { out.w = Math.max(...pc.map(c => c.x)) + 1; out.h = Math.max(...pc.map(c => c.y)) + 1; out.cells = [...pc.map(c => ({ x: c.x, y: c.y, n: c.n, channel: c.channel || 0 })), ...flCtl(s)]; }
+  out.kept = !!same; out.fits = !!same || !pix.length === !pc.length && (!pc.length || !keepOnly);
+  return out;
+}
+const flClean = s => { const { kept, fits, ...o } = s; return o; };
 
 function flNote(t) { flEls.note.textContent = '› ' + t; }
 async function flCall(url, method = 'GET', body) {
@@ -148,6 +169,9 @@ function flSquareState(s, byUid) {
   if (x.universe !== s.universe) why.push(`it is plugged into universe ${x.universe || '?'}`);
   if (x.f.start !== s.address) why.push(`it is on address ${x.f.start ?? '—'}`);
   if (s.footprint && x.f.footprint && x.f.footprint !== s.footprint) why.push(`it takes ${x.f.footprint} channels, the square ${s.footprint}`);
+  const rdm = (flProfile(s.profile) || {}).rdm;
+  if (rdm && x.f.manufacturerId && (x.f.manufacturerId !== rdm.manufacturerId || x.f.modelId !== rdm.modelId)) why.push(`it is a ${x.f.model || 'different model'}, the square is for ${s.profile}`);
+  else if (rdm && rdm.personalities && rdm.personalities.length && x.f.personality && !rdm.personalities.includes(x.f.personality)) why.push(`it is in mode ${x.f.personality}${x.f.personalityName ? ' (' + x.f.personalityName + ')' : ''}, the square is for ${s.profile}`);
   if (x.f.overlaps && x.f.overlaps.length) why.push('it shares channels with another fixture');
   if (x.f.pastEnd) why.push('it runs past channel 512');
   if (st && st.state === 'warn') why.push(st.text);
@@ -307,7 +331,7 @@ function flGrid(l, byUid) {
     const w = flW(s), h = flH(s), pix = flPix(s), ctl = flCtl(s), asCells = cellView && pix.length, c = flColour(s.universe, unis);
     const cls = ['fl-sq', st.state, sel ? 'sel' : '', flSqPick === k ? 'picked' : '', st.x && st.x.f.identify ? 'ident' : '', !flEdit && picked && !flPlaced[k] ? 'target' : '', asCells ? 'cells' : '', U < FL_CELL && w * h === 1 ? 'tiny' : ''].filter(Boolean).join(' ');
     const sub = st.x ? flName(st.x) : s.label || (flPlaced[k] && !flEdit ? flPlaced[k] : s.footprint ? s.footprint + ' ch' : '');
-    const title = `Universe ${s.universe}, address ${s.address}${s.footprint ? `, ${s.footprint} channels` : ''}${pix.length ? `, ${pix.length} cells` : ''}${ctl.length ? ' and a control cell' : ''}${s.label ? ' · ' + s.label : ''}${st.text ? ' · ' + st.text : ''}${flEdit ? ' · tap to select, drag to move' : picked ? ` · tap to put ${flName(picked)} here` : flPlaced[k] ? ' · tap to identify its fixture' : ' · tap a fixture card, then here'}`;
+    const title = `Universe ${s.universe}, address ${s.address}${s.footprint ? `, ${s.footprint} channels` : ''}${pix.length ? `, ${pix.length} cells` : ''}${ctl.length ? ' and a control cell' : ''}${s.profile ? ' · ' + s.profile + (flProfile(s.profile) ? '' : ' (no such profile now)') : ''}${s.label ? ' · ' + s.label : ''}${st.text ? ' · ' + st.text : ''}${flEdit ? ' · tap to select, drag to move' : picked ? ` · tap to put ${flName(picked)} here` : flPlaced[k] ? ' · tap to identify its fixture' : ' · tap a fixture card, then here'}`;
     const inner = asCells
       ? `<span class="fl-badge" style="color:${c}">U${s.universe}·${s.address}${sel ? ` <em>${sel}</em>` : ''}</span>${pix.map(p => `<i class="fl-px${p.n === 1 ? ' first' : ''}" style="left:${p.x * U + 2}px;top:${p.y * U + 2}px;width:${U - 12}px;height:${U - 12}px">${p.n}</i>`).join('')}${flCtlGroup ? '' : ctl.map((p, i) => `<i class="fl-px ctl" style="left:${Math.max(1, Math.floor(w / 2)) * U - 12 + i * 20}px;top:${h > 1 ? Math.floor(h / 2) * U - 12 : h * U - 18}px" title="Control cell ${p.n}: the whole fixture">${p.n}</i>`).join('')}`
       : `<span class="fl-u" style="color:${c}">U${s.universe}</span>${sel ? `<span class="fl-n">${sel}</span>` : ''}<b>${s.address}</b><span class="fl-sub">${esc(sub)}</span>`;
@@ -411,8 +435,8 @@ function flFormCheck(f) {
 // The cells a form asks for: a GDTF profile's own layout, or so many across and down
 // numbered along the rows from a corner. { w, h, cells, footprint } or { bad }.
 function flCellSpec(f) {
-  const prof = f.profile && flCellProfiles().find(p => p.name === f.profile);
-  if (prof) return { w: Math.max(...prof.cells.map(c => c.x)) + 1, h: Math.max(...prof.cells.map(c => c.y)) + 1, footprint: prof.channels.length, cells: prof.cells.map(c => ({ x: c.x, y: c.y, n: c.n, channel: c.channel || 0 })) };
+  const prof = flProfile(f.profile);
+  if (prof) { const pc = prof.cells && prof.cells.length > 1 ? prof.cells : []; return { prof, profile: prof.name, w: Math.max(1, ...pc.map(c => c.x + 1)), h: Math.max(1, ...pc.map(c => c.y + 1)), footprint: prof.channels.length, cells: pc.map(c => ({ x: c.x, y: c.y, n: c.n, channel: c.channel || 0 })) }; }
   const w = Number(f.cw), h = Number(f.ch);
   if (!(Number.isInteger(w) && Number.isInteger(h) && w >= 1 && h >= 1 && w <= 64 && h <= 64 && w * h <= 256)) return { bad: 'Cells: up to 64 a side and 256 in all' };
   const all = [];
@@ -420,8 +444,8 @@ function flCellSpec(f) {
   return { w, h, cells: w * h > 1 ? flOrder(all, 'rows', f.cellCorner || 'tl').map((c, i) => ({ x: c.x, y: c.y, n: i + 1 })) : [] };
 }
 function flCellFields(f) {
-  const profs = flCellProfiles();
-  return `${profs.length ? `<select data-fl-in="profile" title="Take the cells, their order and the channel count from a fixture profile imported from a GDTF file"><option value="">Cells by hand</option>${profs.map(p => `<option value="${esc(p.name)}" ${p.name === f.profile ? 'selected' : ''}>${esc(p.name)} (${p.cells.length} cells)</option>`).join('')}</select>` : ''}
+  const profs = flProfiles();
+  return `${profs.length ? `<select data-fl-in="profile" title="The fixture type: a profile from sACN › Control (import a GDTF file there). It gives the channel count, the cells and each cell's first channel"><option value="">No type: cells by hand</option>${profs.map(p => `<option value="${esc(p.name)}" ${p.name === f.profile ? 'selected' : ''}>${esc(p.name)} (${p.cells.length} cells)</option>`).join('')}</select>` : ''}
     ${f.profile ? '' : `<label title="How many cells each fixture has across and down; 1 × 1 for a fixture that is one light">cells ${flNum('cw', f.cw, 1, 64)} × ${flNum('ch', f.ch, 1, 64)}</label>${Number(f.cw) * Number(f.ch) > 1 ? `<label>cell 1 ${flPickOne('cellCorner', [['tl', 'top left'], ['tr', 'top right'], ['bl', 'bottom left'], ['br', 'bottom right']], f.cellCorner)}</label>` : ''}`}`;
 }
 function flGridPlan(l, f) {
@@ -437,7 +461,7 @@ function flGridPlan(l, f) {
   const cells = [];
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) cells.push({ x, y });
   const squares = flNumber(flOrder(cells, f.order, f.corner), spec.footprint ? { ...f, footprint: spec.footprint } : f)
-    .map(s => ({ ...s, x: s.x * (spec.w + gap), y: top + s.y * (spec.h + gap), w: spec.w, h: spec.h, cells: spec.cells }));
+    .map(s => ({ ...s, x: s.x * (spec.w + gap), y: top + s.y * (spec.h + gap), w: spec.w, h: spec.h, cells: spec.cells, profile: spec.profile || '' }));
   return { squares };
 }
 // CELLS…: give the selected squares cells (or take them away with 1 × 1).
@@ -446,10 +470,15 @@ function flCellsPlan(l, f) {
   if (spec.bad) return { bad: spec.bad };
   const sel = new Set(flSel);
   if (!sel.size) return { bad: 'Select the squares first' };
-  const squares = l.squares.map(s => sel.has(`${s.x},${s.y}`) ? { ...s, w: spec.w, h: spec.h, cells: [...spec.cells, ...(spec.cells.length ? flCtl(s) : [])], footprint: spec.footprint || s.footprint } : s);
+  let kept = 0;
+  const squares = l.squares.map(s => {
+    if (!sel.has(`${s.x},${s.y}`)) return s;
+    if (spec.prof) { const o = flApplyProfile(s, spec.prof, false); if (o.kept) kept++; return flClean(o); }
+    return { ...s, w: spec.w, h: spec.h, cells: [...spec.cells, ...(spec.cells.length ? flCtl(s) : [])], footprint: spec.footprint || s.footprint, profile: '' };
+  });
   if (flTaken(squares).size !== squares.reduce((n, s) => n + flW(s) * flH(s), 0)) return { bad: 'There is no room: at that size a fixture would sit on its neighbour. Move them apart first.' };
   if (squares.some(s => s.x + flW(s) > flCols || s.y + flH(s) > flRows)) return { bad: 'At that size a fixture would run off the layout' };
-  return { squares, n: sel.size, spec };
+  return { squares, n: sel.size, spec, kept };
 }
 function flRenumberPlan(l, f) {
   const bad = flFormCheck(f);
@@ -474,11 +503,12 @@ function flFormHtml(l) {
   else if (f.kind === 'delete') h = `<span class="fx-warn">Delete the layout “${esc(l.name)}” and its ${l.squares.length} square${l.squares.length === 1 ? '' : 's'}? Nothing is sent to any fixture, and which fixture is on which address is kept.</span>${go('DELETE LAYOUT', '', 'btn-danger')}`;
   else if (f.kind === 'import') h = `<label>Import “${esc(f.file)}” as ${flIn('name', f.name, 'maxlength="60" size="24"')}</label>
       <label title="A grandMA2 fixture number is universe × this + address: 2033 is universe 2, address 33">fixture number = universe × ${flNum('mult', f.mult, 513, 100000)} + address</label>
-      <label title="How many channels each fixture takes, when you know it: the file does not say">${flNum('footprint', f.footprint, 1, 512, 'placeholder="?"')} ch each</label>
+      <label title="What the fixtures are: the console's file does not say. A profile from sACN › Control (import the fixture's GDTF file there) gives the channel count and each cell's first channel; the cells stay where the console has them, turned or flipped as they hang. For a rig of several types, pick the commonest and set the others with CELLS… in EDIT LAYOUT.">type <select data-fl-in="profile"><option value="">Not said</option>${flProfiles().map(p => `<option value="${esc(p.name)}" ${p.name === f.profile ? 'selected' : ''}>${esc(p.name)} (${p.channels.length} ch${p.cells && p.cells.length > 1 ? `, ${p.cells.length} cells` : ''})</option>`).join('')}</select></label>
+      ${flProfile(f.profile) ? '' : `<label title="How many channels each fixture takes, when you know it: the file does not say">${flNum('footprint', f.footprint, 1, 512, 'placeholder="?"')} ch each</label>`}
       <span id="fl-form-plan">${flImportText(f)}</span>${go('IMPORT', flImportPlan(f).bad)}`;
   else if (f.kind === 'cells') {
     const p = flCellsPlan(l, f);
-    h = `<b>Cells of ${flSel.length} selected</b>${flCellFields(f)}<span id="fl-form-plan">${p.bad ? `<span class="fx-warn">${esc(p.bad)}</span>` : `<span class="muted">${p.spec.cells.length ? `${p.spec.cells.length} cells each, ${p.spec.w} × ${p.spec.h}` : 'One light each, no cells'}${p.spec.footprint ? `, ${p.spec.footprint} channels` : ''}</span>`}</span>${go('SET CELLS', p.bad)}`;
+    h = `<b>Cells of ${flSel.length} selected</b>${flCellFields(f)}<span id="fl-form-plan">${p.bad ? `<span class="fx-warn">${esc(p.bad)}</span>` : `<span class="muted">${p.spec.cells.length ? `${p.spec.cells.length} cells each, ${p.spec.w} × ${p.spec.h}` : 'One light each, no cells'}${p.spec.footprint ? `, ${p.spec.footprint} channels` : ''}${p.kept ? ` · ${p.kept} already ha${p.kept === 1 ? 's' : 've'} this type's cells and keep${p.kept === 1 ? 's' : ''} where they are` : ''}</span>`}</span>${go(f.profile ? 'SET TYPE' : 'SET CELLS', p.bad)}`;
   } else {
     const grid = f.kind === 'grid', p = grid ? flGridPlan(l, f) : flRenumberPlan(l, f);
     h = `<b>${grid ? 'Grid' : `Renumber ${flSel.length} selected`}</b>
@@ -577,7 +607,7 @@ function flParseMa2(text) {
   return { tiles, name };
 }
 function flImportPlan(f) {
-  const mult = Number(f.mult), fp = f.footprint === '' || f.footprint == null ? 0 : Number(f.footprint);
+  const mult = Number(f.mult), prof = flProfile(f.profile), fp = prof ? prof.channels.length : f.footprint === '' || f.footprint == null ? 0 : Number(f.footprint);
   if (!Number.isInteger(mult) || mult < 513 || mult > 100000) return { bad: 'The multiplier is a whole number above 512' };
   if (!Number.isInteger(fp) || fp < 0 || fp > 512) return { bad: 'Channels each: 1 to 512, or empty' };
   const gaps = (vals, m) => { const v = [...new Set(vals)].sort((a, b) => a - b); for (let i = 1; i < v.length; i++) m = Math.min(m, v[i] - v[i - 1]); return m; };
@@ -594,7 +624,11 @@ function flImportPlan(f) {
   if (!(sy >= 0.01)) sy = 1;
   const blocks = f.tiles.map(t => {
     const l = Math.min(...t.cells.map(c => c.x)), top = Math.min(...t.cells.map(c => c.y)), seen = new Set();
-    let cells = multi ? t.cells.map(c => ({ x: Math.round((c.x - l) / sx), y: Math.round((c.y - top) / sy), n: c.sub })).filter(c => !seen.has(`${c.x},${c.y}`) && seen.add(`${c.x},${c.y}`)) : [];
+    // A cell's column and row are its rank among the fixture's own cells, not its distance: a fixture turned on
+    // its side on the console has cells of another shape, and still makes a block with no holes.
+    const rank = vals => { const v = [...new Set(vals)].sort((a, b) => a - b), r = new Map(); let i = 0; v.forEach((x, k) => { if (k && x - v[k - 1] > 0.01) i++; r.set(x, i); }); return r; };
+    const rx = rank(t.cells.map(c => c.x)), ry = rank(t.cells.map(c => c.y));
+    let cells = multi ? t.cells.map(c => ({ x: rx.get(c.x), y: ry.get(c.y), n: c.sub })).filter(c => !seen.has(`${c.x},${c.y}`) && seen.add(`${c.x},${c.y}`)) : [];
     let w = Math.max(1, ...cells.map(c => c.x + 1)), h = Math.max(1, ...cells.map(c => c.y + 1));
     // Cells spread wide across the layout are not one block: the fixture becomes one square where its first cell is.
     if (cells.length < 2 || w > 64 || h > 64 || w * h > 256 || cells.some(c => !(c.n >= 1 && c.n <= 256))) { cells = []; w = 1; h = 1; }
@@ -604,26 +638,28 @@ function flImportPlan(f) {
   });
   const x0 = Math.min(...blocks.map(b => b.l)), y0 = Math.min(...blocks.map(b => b.top));
   const squares = [], taken = new Set(), addrs = new Set();
-  let skipped = 0;
+  let skipped = 0, misfit = 0;
   for (const b of blocks.sort((a, c) => a.id - c.id)) {
     const universe = Math.floor(b.id / mult), address = b.id % mult, y = Math.round((b.top - y0) / sy);
     let x = Math.round((b.l - x0) / sx);
-    const sq = () => ({ x, y, w: b.w, h: b.h, universe, address, footprint: fp, label: '', cells: b.cells });
+    const sq = () => { const o = { x, y, w: b.w, h: b.h, universe, address, footprint: fp, label: '', cells: b.cells }; return prof ? flApplyProfile(o, prof, true) : o; };
     while (x + b.w <= flCols && [...flTaken([sq()])].some(k => taken.has(k))) x++;
     if (universe < 1 || universe > 63999 || address < 1 || address + Math.max(fp, 1) - 1 > 512 || addrs.has(b.id) || x + b.w > flCols || y + b.h > flRows) { skipped++; continue; }
     for (const k of flTaken([sq()])) taken.add(k);
     addrs.add(b.id);
-    squares.push(sq());
+    const o = sq();
+    if (prof && !o.fits) misfit++;
+    squares.push(flClean(o));
   }
   if (!squares.length) return { bad: 'No fixture number gives a universe and an address from 1 to 512 with that multiplier', skipped };
-  return { squares, skipped };
+  return { squares, skipped, misfit, prof };
 }
 function flImportText(f) {
   const p = flImportPlan(f);
   if (p.bad) return `<span class="fx-warn">${esc(p.bad)}</span>`;
   const us = [...new Set(p.squares.map(s => s.universe))].sort((a, b) => a - b);
   const withCells = p.squares.filter(s => s.cells.length), a = withCells[0], ctl = p.squares.filter(s => flCtl(s).length).length;
-  return `<span class="muted">${p.squares.length} fixtures on universe${us.length === 1 ? '' : 's'} ${us.length > 6 ? `${us[0]} to ${us[us.length - 1]}` : us.join(', ')}${withCells.length ? ` · ${withCells.length} with cells (${flPix(a).length} each, ${a.w} × ${a.h})` : ''}${ctl ? ` · ${ctl} with a control cell (piled on one spot on the console)` : ''}${p.skipped ? ` · ${p.skipped} left out (no address from 1 to 512, a number used twice, or off the grid)` : ''}</span>`;
+  return `<span class="muted">${p.squares.length} fixtures on universe${us.length === 1 ? '' : 's'} ${us.length > 6 ? `${us[0]} to ${us[us.length - 1]}` : us.join(', ')}${withCells.length ? ` · ${withCells.length} with cells (${flPix(a).length} each, ${a.w} × ${a.h})` : ''}${ctl ? ` · ${ctl} with a control cell (piled on one spot on the console)` : ''}${p.prof ? ` · ${p.prof.channels.length} channels each` : ''}${p.skipped ? ` · ${p.skipped} left out (no address from 1 to 512, a number used twice, or off the grid)` : ''}</span>${p.misfit ? `<span class="fx-warn"> ${p.misfit} do${p.misfit === 1 ? 'es' : ''} not have this type's cells in the console's layout: ${p.misfit === 1 ? 'it gets' : 'they get'} the type's name and channel count, and no cell channels</span>` : ''}`;
 }
 flEls.file.addEventListener('change', async () => {
   const file = flEls.file.files[0];
@@ -631,7 +667,7 @@ flEls.file.addEventListener('change', async () => {
   if (!file) return;
   try {
     const { tiles, name } = flParseMa2(await file.text());
-    flForm = { kind: 'import', file: file.name, name: (name || file.name.replace(/\.xml$/i, '')).slice(0, 60), mult: 1000, footprint: '', tiles };
+    flForm = { kind: 'import', file: file.name, name: (name || file.name.replace(/\.xml$/i, '')).slice(0, 60), mult: 1000, footprint: '', tiles, profile: '' };
   } catch (e) { flNote(`${file.name} was not imported: ${e.message}`); }
   renderFxLayout(true);
 });
@@ -926,7 +962,7 @@ function flPlanHtml(l) {
   const placed = rows.filter(r => r.uid).length;
   const legend = unis.map(u => { const n = l.squares.filter(s => s.universe === u); return `<span><i style="background:${col(u)}"></i>Universe ${u}: ${n.length} fixture${n.length === 1 ? '' : 's'}, to channel ${Math.max(...n.map(s => s.address + Math.max(s.footprint, 1) - 1))}</span>`; }).join('');
   const table = rows.map(({ s, x, uid, name, text, state }) => `<tr><td style="color:${col(s.universe)}"><b>${s.universe}</b></td><td><b>${s.address}</b></td>
-    <td>${s.footprint ? `${s.address}–${s.address + s.footprint - 1}` : ''}</td><td>${s.footprint || ''}</td><td>${flPix(s).length ? `${flPix(s).length} (${flW(s)} × ${flH(s)})${flCtl(s).length ? ' + control' : ''}` : ''}</td><td>${esc(s.label || '')}</td>
+    <td>${s.footprint ? `${s.address}–${s.address + s.footprint - 1}` : ''}</td><td>${s.footprint || ''}</td><td>${flPix(s).length ? `${flPix(s).length} (${flW(s)} × ${flH(s)})${flCtl(s).length ? ' + control' : ''}` : ''}</td><td>${esc(s.profile || '')}</td><td>${esc(s.label || '')}</td>
     <td>${esc(name)}</td><td>${esc(x ? x.f.model || '' : '')}</td><td>${esc(x ? x.f.personalityName || (x.f.personality ? 'mode ' + x.f.personality : '') : '')}</td>
     <td class="mono">${esc(uid)}</td><td class="${state === 'ok' ? 'ok' : ''}">${esc(text)}</td></tr>`).join('');
   const when = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -935,7 +971,7 @@ function flPlanHtml(l) {
     <div class="fl-plan-sheet"><div class="fl-plan-head"><h1>${esc(l.name)}</h1><div>${l.squares.length} fixture position${l.squares.length === 1 ? '' : 's'} · ${placed} placed · ${esc(when)} · Lighting Network Tools</div></div>
     <div class="fl-plan-legend">${legend}${flRoute ? '<span>● first address on a universe, ■ last</span>' : ''}${cellView ? '<span>Cells are numbered in each fixture\'s own order; the small number is the cell\'s first DMX channel; ◆ is the fixture\'s control cell</span>' : ''}</div>
     <svg class="fl-plan-svg" viewBox="0 0 ${w} ${h}" style="max-width:${w * (C === 50 ? 2.6 : 1.1)}px" font-family="Helvetica, Arial, sans-serif">${route}${sq}${ends}</svg>
-    <table><thead><tr><th>Universe</th><th>Address</th><th>Channels</th><th>Ch</th><th>Cells</th><th>Label</th><th>Fixture</th><th>Model</th><th>Mode</th><th>RDM UID</th><th>Status</th></tr></thead><tbody>${table}</tbody></table></div>`;
+    <table><thead><tr><th>Universe</th><th>Address</th><th>Channels</th><th>Ch</th><th>Cells</th><th>Type</th><th>Label</th><th>Fixture</th><th>Model</th><th>Mode</th><th>RDM UID</th><th>Status</th></tr></thead><tbody>${table}</tbody></table></div>`;
 }
 function flPlanClose() { const e = document.getElementById('flPlan'); if (e) e.remove(); document.body.classList.remove('fl-plan-open'); }
 function flPlanOpen() {

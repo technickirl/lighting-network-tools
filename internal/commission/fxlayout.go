@@ -39,15 +39,18 @@ const (
 // panel's zones, a batten's pixels) is W cells wide and H high, 1 by 1 when not
 // said, and Cells says which of its cells is where.
 type FxSquare struct {
-	X         int      `json:"x"`
-	Y         int      `json:"y"`
-	W         int      `json:"w,omitempty"`
-	H         int      `json:"h,omitempty"`
-	Universe  int      `json:"universe"`
-	Address   int      `json:"address"`
-	Footprint int      `json:"footprint"`
-	Label     string   `json:"label,omitempty"`
-	Cells     []FxCell `json:"cells,omitempty"`
+	X         int    `json:"x"`
+	Y         int    `json:"y"`
+	W         int    `json:"w,omitempty"`
+	H         int    `json:"h,omitempty"`
+	Universe  int    `json:"universe"`
+	Address   int    `json:"address"`
+	Footprint int    `json:"footprint"`
+	Label     string `json:"label,omitempty"`
+	// Profile is the name of the fixture profile (sACN control keeps them) this
+	// square's fixture is: its type and mode. Only a name; the page looks it up.
+	Profile string   `json:"profile,omitempty"`
+	Cells   []FxCell `json:"cells,omitempty"`
 }
 
 // FxCell is one cell of a fixture: where it is inside the fixture's block (from 0,
@@ -150,6 +153,7 @@ func (l *FxLayout) validate() error {
 	for i := range l.Squares {
 		s := &l.Squares[i]
 		s.Label = strings.TrimSpace(s.Label)
+		s.Profile = strings.TrimSpace(s.Profile)
 		if s.W == 0 {
 			s.W = 1
 		}
@@ -179,6 +183,8 @@ func (l *FxLayout) validate() error {
 			return fmt.Errorf("universe %d, address %d: its %d channels would run past 512", s.Universe, s.Address, s.Footprint)
 		case len(s.Label) > 40:
 			return fmt.Errorf("a square's label is longer than 40 characters")
+		case len(s.Profile) > 200:
+			return fmt.Errorf("a square's fixture type is longer than 200 characters")
 		case addrs[[2]int{s.Universe, s.Address}]:
 			return fmt.Errorf("two squares are universe %d, address %d", s.Universe, s.Address)
 		}

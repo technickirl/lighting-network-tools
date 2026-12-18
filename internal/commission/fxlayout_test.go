@@ -45,7 +45,7 @@ func TestFxLayouts(t *testing.T) {
 	}
 
 	// A fixture with cells is a block: it must hold its cells and not sit on another square.
-	block := FxSquare{X: 4, Y: 4, W: 4, H: 2, Universe: 9, Address: 1, Footprint: 66, Cells: []FxCell{{X: 3, Y: 0, N: 1, Channel: 1}, {X: 2, Y: 0, N: 2, Channel: 9}, {N: 9, Control: true}, {N: 10, Control: true}}}
+	block := FxSquare{X: 4, Y: 4, W: 4, H: 2, Universe: 9, Address: 1, Footprint: 66, Profile: " Test Panel mode 32 ", Cells: []FxCell{{X: 3, Y: 0, N: 1, Channel: 1}, {X: 2, Y: 0, N: 2, Channel: 9}, {N: 9, Control: true}, {N: 10, Control: true}}}
 	if _, err := saveFxLayout(FxLayout{Name: "Blocks", Squares: []FxSquare{block, {X: 8, Y: 5, Universe: 9, Address: 71}}}); err != nil {
 		t.Errorf("a block beside a square: %v", err)
 	}
@@ -54,6 +54,7 @@ func TestFxLayouts(t *testing.T) {
 		"its cells do not fit":         {{X: 0, Y: 0, W: 2, H: 1, Universe: 9, Address: 1, Cells: []FxCell{{X: 2, Y: 0, N: 1}}}},
 		"256 cells in all":             {{X: 0, Y: 0, W: 64, H: 5, Universe: 9, Address: 1}},
 		"off the layout":               {{X: fxLayoutCols - 2, Y: 0, W: 4, H: 1, Universe: 9, Address: 1}},
+		"fixture type is longer":       {{X: 0, Y: 0, Universe: 9, Address: 1, Profile: strings.Repeat("x", 201)}},
 	} {
 		if _, err := saveFxLayout(FxLayout{Name: "Bad blocks", Squares: sq}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
