@@ -539,6 +539,8 @@ soEls.add.addEventListener('click', soAdd);
 // Called by the Fixtures view's Patch and Patch all buttons: patch a fixture that
 // RDM has read, without making a second copy of anything.
 //  - A fixture already in the patch at that universe and address is left alone.
+//  - A profile imported from a GDTF file whose RDM details are this model and
+//    personality is used.
 //  - A profile saved for its model and personality is used again.
 //  - Otherwise the fixture is asked what its channels are (slotsUrl, its /slots
 //    address on its node), and a profile with those same channels is used if there
@@ -550,6 +552,39 @@ soEls.add.addEventListener('click', soAdd);
 function soSameChannels(a, b) {
   return a.length === b.length && a.every((c, i) => c.type !== 'other' && c.type === b[i].type && !!c.fine === !!b[i].fine && (c.default || 0) === (b[i].default || 0));
 }
+
+// Which imported profile a fixture read over RDM is, by the RDM details its GDTF
+// file gave (maker ID, model ID and which personality is which mode). Answers null
+// when no imported profile is for that model, else { profile, by } for a match
+// ('personality', or 'channels' when the file names no personality for the mode and
+// only one of its modes has that many channels), or { known, wrong } when the model
+// is known but no mode fits: wrong is the mode the file gives for the personality,
+// with another channel count than the fixture reports.
+function sacnRdmProfile(f) {
+  if (!so || !f || !f.manufacturerId) return null;
+  const same = so.profiles.filter(p => p.rdm && p.rdm.manufacturerId === f.manufacturerId && p.rdm.modelId === f.modelId);
+  if (!same.length) return null;
+  const pers = same.filter(p => p.rdm.personalities.includes(f.personality));
+  const fits = pers.filter(p => p.channels.length === f.footprint);
+  if (fits.length === 1) return { profile: fits[0], by: 'personality' };
+  const open = pers.length ? [] : same.filter(p => !p.rdm.personalities.length && p.channels.length === f.footprint);
+  if (open.length === 1) return { profile: open[0], by: 'channels' };
+  return { known: same.length, wrong: pers[0] || null };
+}
+// The GDTF file's name for a personality of that fixture's model, '' when not known.
+function sacnRdmModeName(f, number) {
+  if (!so || !f || !f.manufacturerId) return '';
+  const p = so.profiles.find(x => x.rdm && x.rdm.manufacturerId === f.manufacturerId && x.rdm.modelId === f.modelId && x.rdm.personalities.includes(number));
+  return p ? p.rdm.mode : '';
+}
+// The RDM pages ask for the profiles once, so they can name a match before sACN control is opened.
+let soAsked = false;
+function sacnProfilesWanted(then) {
+  if (so || soAsked) return;
+  soAsked = true;
+  fxCall('/api/sacn/out').then(d => { if (!so) soApply(d); then(); }).catch(() => { soAsked = false; });
+}
+
 async function sacnPatchOne(f, universe, slotsUrl) {
   if (!so) soApply(await fxCall('/api/sacn/out'));
   const name = (f.label || f.model || f.uid).slice(0, 60);
@@ -560,6 +595,12 @@ async function sacnPatchOne(f, universe, slotsUrl) {
   if (end > 512) throw new Error(`its ${f.footprint} channels from address ${f.start} would run to ${end}, past 512`);
   const clash = so.fixtures.find(x => x.universe === universe && f.start < x.address + Math.max(1, x.channels.length) && x.address <= end);
   if (clash) throw new Error(`universe ${universe}, channels ${f.start}-${end}: "${clash.name}" is already patched there`);
+  // An imported GDTF profile that is this model and personality comes before anything made from what the fixture says.
+  const g = sacnRdmProfile(f);
+  if (g && g.profile) {
+    soApply(await soPost('fixtures/add', { name, profile: g.profile.name, universe, address: f.start, count: 1 }));
+    return { status: 'patched', name, profile: g.profile.name, made: false, text: `Patched ${name} at universe ${universe}, address ${f.start} with the profile "${g.profile.name}", matched from its GDTF file by RDM model and ${g.by === 'personality' ? 'personality' : 'channel count'}.` };
+  }
   // Named after the model and the personality, by number when the fixture gives it no name, so two modes never share a profile.
   const mode = f.personalityName || (f.personality ? `mode ${f.personality}` : '');
   let profile = ([f.model, mode].filter(Boolean).join(' ') || `RDM fixture ${f.footprint} ch`).slice(0, 80);
@@ -661,7 +702,9 @@ function soRenderProfiles() {
     so.profiles.map((p, i) => {
       const inUse = used.has(p.name.toLowerCase());
       const del = p.builtIn ? 'Built-in profiles cannot be deleted' : inUse ? 'Patched fixtures use it: remove them first' : '';
-      return `<tr><td><b>${esc(p.name)}</b>${p.builtIn ? ' <span class="muted">built in</span>' : ''}</td><td class="fx-num">${p.channels.length}</td>
+      const hex = n => n.toString(16).toUpperCase().padStart(4, '0');
+      const rdm = p.rdm ? ` <span class="muted" title="From its GDTF file: a fixture read over RDM with this maker and model ID${p.rdm.personalities.length ? ' on this personality' : ' and this many channels'} is patched with this profile">RDM ${hex(p.rdm.manufacturerId)}:${hex(p.rdm.modelId)}${p.rdm.personalities.length ? ' · personality ' + p.rdm.personalities.join(', ') : ''}</span>` : '';
+      return `<tr><td><b>${esc(p.name)}</b>${p.builtIn ? ' <span class="muted">built in</span>' : ''}${rdm}</td><td class="fx-num">${p.channels.length}</td>
         <td class="so-chlist">${p.channels.slice(0, 24).map(c => `<span class="so-chip so-t-${esc(c.type)}${c.fine ? ' so-chip-fine' : ''}"${c.fine ? ' title="Fine: the low half of a 16-bit pair with the channel before it"' : ''}>${esc(c.name)}</span>`).join('')}${p.channels.length > 24 ? ` <span class="muted">+${p.channels.length - 24}</span>` : ''}</td>
         <td class="so-actions">
           <button class="btn btn-small" data-p="${i}" data-act="${p.builtIn ? 'copy' : 'edit'}" title="${p.builtIn ? 'Start a new profile from this one' : 'Change this profile'}">${p.builtIn ? 'Copy' : 'Edit'}</button>
@@ -798,6 +841,25 @@ soEls.importFile.addEventListener('change', async () => {
     soApply(await soPost('profiles/save', { name: p.name, channels: p.channels }));
     soEls.profileNote.textContent = `› Imported “${String(p.name).trim()}” (${p.channels.length} channels).`;
   } catch (e) { soEls.profileNote.textContent = `› ${file.name} was not imported: ${e.message}`; }
+});
+
+// GDTF: the file goes to the server as it is, which makes a profile for each DMX mode.
+// Its fixture, mode and channel names are text from the file: they go into textContent only.
+$('btnSoGdtf').addEventListener('click', () => $('soGdtfFile').click());
+$('soGdtfFile').addEventListener('change', async () => {
+  const input = $('soGdtfFile'), files = [...input.files], lines = [];
+  input.value = '';
+  for (const file of files) {
+    try {
+      const r = await fetch('/api/sacn/out/profiles/gdtf', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      soApply(d.out);
+      lines.push(`› ${d.fixture}: ${d.saved.length} profile(s) added` + (d.saved.length ? ` (${d.saved.map(n => n.slice(d.fixture.length).trim() || n).join(', ')})` : '') +
+        (d.skipped.length ? `. Left out: ${d.skipped.join('; ')}` : '') + (d.rdm ? `. RDM ${d.rdm}` : '. The file has no RDM details, so fixtures are not matched to it') + '.');
+    } catch (e) { lines.push(`› ${file.name} was not imported: ${e.message}`); }
+  }
+  soEls.profileNote.textContent = lines.join('\n');
 });
 
 // ─── Bar buttons and tabs ───────────────────────────────────────────────────

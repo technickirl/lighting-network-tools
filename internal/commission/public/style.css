@@ -780,3 +780,4 @@ span.grp-cell { cursor: default; }
 .phone .modal { align-items: flex-end; padding: 0 6px 6px; }
 .phone .modal-actions { flex-wrap: wrap; }
 .phone .modal-actions .btn { flex: 1 1 auto; }
+#soProfileNote { white-space: pre-line; }
