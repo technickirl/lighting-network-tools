@@ -132,6 +132,14 @@ another line. A tap on a placed square identifies its fixture and offers **SEND 
 square's universe and address as placed, sending nothing. **ROUTING** draws each universe's cable through its
 squares in address order.
 
+**PRINT PLAN** shows the layout as a sheet to print or save as a PDF: its name and the date, a line per universe
+(how many fixtures, the last channel used), the drawing cropped to its squares with each one's universe,
+address and the fixture placed there (and the routing, when ROUTING is on), then a table of every square in
+universe and address order: channels, label, fixture, model, mode, RDM UID and whether it is on its address.
+**PRINT / SAVE AS PDF** opens the browser's print dialog, where Save as PDF makes the file; the paper is
+landscape. The fixtures are as of the last Read fixtures. Checked in Chrome on a Mac (18 Dec 2026); not yet
+in the iPad app, whose web view may not offer printing.
+
 Layouts are made in the tool: **＋ NEW**, then **EDIT LAYOUT**. **GRID…** adds rows × columns of squares from a
 universe and address with a channel count each, numbered across the rows, down the columns or snaking, from
 any corner, and moves to the next universe when one is full. A tap on an empty cell adds one square from the
