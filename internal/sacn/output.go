@@ -570,6 +570,9 @@ func (o *output) refits(p Profile) error {
 			}
 		}
 	}
+	if o.profile(p.Name) == nil {
+		return nil // new, or gone while fixtures still name it: saving it again is how those are repaired
+	}
 	for _, f := range o.fixtures {
 		if strings.EqualFold(f.Profile, p.Name) && o.footprint(f) != n {
 			return fmt.Errorf("remove patched fixtures using %q before changing its channel count", p.Name)

@@ -11,8 +11,11 @@ function opsGo(v) {
 }
 function refreshIdentify() {
   const b = $('opsIdentify');
-  b.classList.toggle('hidden', !flIdentOn);
-  b.textContent = flIdentOn ? (flUnconfirmed ? 'Retry off · ' : 'Stop Identify · ') + flName(flIdentOn.x) : '';
+  const lost = [...flLost.values()];
+  b.classList.toggle('hidden', !flIdentOn && !lost.length);
+  b.textContent = [flIdentOn && (flUnconfirmed ? 'Retry off · ' : 'Stop Identify · ') + flName(flIdentOn.x),
+    lost.length && 'Retry off · ' + lost.map(w => flName(w.x)).join(', ')].filter(Boolean).join(' · ');
+  b.title = lost.length ? 'These did not confirm that Identify is off, so they may still be flashing' : '';
   if (state && ['inventory','patch'].includes(currentView())) renderInventory();
 }
 function opsPaint() {
@@ -40,6 +43,7 @@ async function opsPoll() {
     if (version !== opsStatusVersion) return;
     if (opsStatus?.running && !s.running) soEls.over.checked = false;
     opsStatus = s;
+    if (!s.running) opsError = ''; // the output is off, whatever became of the Stop's own answer
     opsLast = Date.now();
   } catch { opsLast = 0; }
   finally { opsPollBusy = false; opsPaint(); }
@@ -54,7 +58,7 @@ $('opsStop').onclick = async () => {
   opsPaint();
   opsPoll();
 };
-$('opsIdentify').onclick = () => { flPick = ''; flSqPick = ''; flIdent(null); };
+$('opsIdentify').onclick = () => { flPick = ''; flSqPick = ''; flIdent(null, true); };
 setInterval(() => { if (state?.configureUrl) { opsPaint(); opsPoll(); } }, 1000);
 document.addEventListener('visibilitychange', () => { opsPaint(); opsPoll(); });
 
@@ -150,7 +154,7 @@ function renderInventory() {
     map = '<p>U' + u + ' · ' + free + ' free · First gap for ' + width + ' ch · ' + (gap || 'None') +
       '</p><p class="muted">Discovered addresses only. Blue occupied · green selected · red overlap. Filters apply to the table.</p><div class="opsChannels">' +
       grid.map((c,i) => {
-        const cls = c.length > 1 ? 'conflict' : c.includes(selected) ? 'picked' : c.length ? 'occupied' : '';
+        const cls = slotConflict(c) ? 'conflict' : c.includes(selected) ? 'picked' : c.length ? 'occupied' : '';
         const title = (i+1) + ' · ' + (c.map(flName).join(' / ') || 'Free');
         return '<button class="' + cls + '" title="' + esc(title) + '" aria-label="' + esc(title) + '" ' +
           (c.length ? 'data-slot="' + i + '"' : 'disabled') + '>' + (i+1) + '</button>';
@@ -200,10 +204,7 @@ $('opsInventory').addEventListener('click', async ev => {
       if (ruBatch && !await operatorDialog('Discard the unfinished RDM selection and open this fixture?')) return;
       ruDropFixtureState();
       ruBatch = null;
-      ruNodes = fixtureNodes.map(n => ({...n}));
-      for (const n of ruNodes) for (const p of n.ports) {
-        ruSlot(n,p).read = n.read[p.port];
-      }
+      ruTakeInventory();
       ruPick = u.key;
       ruSel = new Set([x.key]);
       save('rdmUni.pick',ruPick);

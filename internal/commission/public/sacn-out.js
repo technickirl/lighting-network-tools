@@ -48,6 +48,7 @@ function sacnOutShown(on) {
 
 // Every post carries the "Send over other sources" tick: the server refuses to begin
 // sending a universe another source is on without it (start, send, levels, fixtures/add).
+const SO_CANCELLED = 'Cancelled by Stop output';
 let soWrites = Promise.resolve();
 let soEpoch = 0, soStopGeneration = 0;
 function soPost(path, body = {}) {
@@ -56,7 +57,7 @@ function soPost(path, body = {}) {
   const generation = soStopGeneration;
   const send = () => {
     if (generation !== soStopGeneration && ['start','levels','fixtures/highlight'].includes(path)) {
-      throw Error('Cancelled by Stop output');
+      throw Error(SO_CANCELLED);
     }
     return operatorRequest('/api/sacn/out/' + path, payload);
   };
@@ -134,7 +135,10 @@ function soFlush() {
   const batches = [...soQueue];
   soQueue.clear();
   for (const [universe,q] of batches) {
-    soPost('levels', {universe, set:[...q]}).catch(e => {
+    soPost('levels', {universe, set:[...q]}).then(() => {
+      if (soError.startsWith('Could not set levels')) { soError = ''; soRender(); }
+    }, e => {
+      if (e.message === SO_CANCELLED) return; // Stop did that on purpose
       soError = 'Could not set levels: ' + e.message;
       soRender();
     });
@@ -609,6 +613,15 @@ function sacnProfilesWanted(then) {
 function fixtureIdentity(f) {
   return JSON.stringify([f.uid || '', f.manufacturerId || 0, f.modelId || f.model || '', f.personality || f.personalityName || '', f.footprint]);
 }
+// The "Send over other sources" tick counts only while Control is open, so a refusal met on
+// another view says what to do there, after which Patch works from anywhere.
+async function soPatchAdd(body) {
+  try { return await soPost('fixtures/add', body); }
+  catch (e) {
+    if (soOn || !/Send over other sources/.test(e.message)) throw e;
+    throw Error(e.message.replace(/ Tick "Send over other sources".*$/, '') + ` To patch it anyway, open Control, tick "Send over other sources" and add or tick universe ${body.universe} there, then press Patch again.`);
+  }
+}
 async function sacnPatchOne(f, universe, slotsUrl) {
   const rdmKey = fixtureIdentity(f);
   if (!so || (!soOn && !fxPatching)) soApply(await fxCall('/api/sacn/out'));
@@ -624,7 +637,7 @@ async function sacnPatchOne(f, universe, slotsUrl) {
   // An imported GDTF profile that is this model and personality comes before anything made from what the fixture says.
   const g = sacnRdmProfile(f);
   if (g && g.profile) {
-    soApply(await soPost('fixtures/add', { name, profile: g.profile.name, universe, address: f.start, count: 1, rdmKey }));
+    soApply(await soPatchAdd({ name, profile: g.profile.name, universe, address: f.start, count: 1, rdmKey }));
     return { status: 'patched', name, profile: g.profile.name, made: false, text: `Patched ${name} at universe ${universe}, address ${f.start} with the profile "${g.profile.name}", matched from its GDTF file by RDM model and ${g.by === 'personality' ? 'personality' : 'channel count'}.` };
   }
   // Named after the model and the personality, by number when the fixture gives it no name, so two modes never share a profile.
@@ -652,7 +665,7 @@ async function sacnPatchOne(f, universe, slotsUrl) {
       made = true;
     }
   }
-  soApply(await soPost('fixtures/add', { name, profile, universe, address: f.start, count: 1, rdmKey }));
+  soApply(await soPatchAdd({ name, profile, universe, address: f.start, count: 1, rdmKey }));
   return { status: 'patched', name, profile, made, text: `Patched ${name} at universe ${universe}, address ${f.start} with ${how}.` };
 }
 

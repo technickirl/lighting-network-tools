@@ -121,14 +121,33 @@ async function flSave(layout, done) {
     return true;
   } catch (e) {
     flBusy = '';
-    if (/another screen/.test(e.message)) {
-      const name = await operatorDialog(e.message + ' Enter a new name to save your edits as a copy, or Cancel to keep your draft.', layout.name + ' copy');
-      if (name && name.trim() && name.trim() !== layout.name) return flSave({name: name.trim(), squares: layout.squares}, 'Saved a separate copy.');
-    }
+    if (/another screen/.test(e.message)) return await flConflict(layout, e.message);
     flNote('Not saved: ' + e.message);
     return false;
   }
   finally { renderFxLayout(true); }
+}
+
+// The layout changed on another screen: takes the layouts as they are now, so the next edit starts
+// from them, and offers to keep this edit as a layout of its own.
+async function flConflict(layout, why) {
+  flSel = [];
+  try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next edit is refused again, and reads them again */ }
+  renderFxLayout(true);
+  let name = (layout.name + ' copy').slice(0, 60);
+  for (;;) {
+    name = await operatorDialog(why + '. Enter a name to save your version as a separate layout, or Cancel to drop this change and use the layout from the other screen.', name);
+    if (!name || !name.trim()) { flNote('Your change was dropped. This is the layout from the other screen.'); return false; }
+    flBusy = 'Saving…';
+    try {
+      const d = await flCall('/api/fixture-layouts/save', 'POST', { name: name.trim(), squares: layout.squares });
+      flTake(d);
+      if (d.id) { flId = d.id; save('fxLayout.id', flId); }
+      flNote('Saved a separate copy.');
+      return true;
+    } catch (e) { why = 'Not saved: ' + e.message; }
+    finally { flBusy = ''; }
+  }
 }
 
 // ── The fixtures read (Fixtures › All nodes' own data) ──────────────────────
@@ -187,37 +206,47 @@ function flSquareState(s, byUid) {
 let flIdentQueue = Promise.resolve();
 let flUnconfirmed = false;
 let flIntent = 0;
-function flIdent(x) {
+const flLost = new Map();    // key → a fixture whose Identify off was never confirmed; the header offers to retry
+// Asks for off, twice if need be. A fixture that does not confirm goes on the lost list, so that
+// one that has dropped off the line does not hold up Identify on the rest.
+async function flIdentOff(was) {
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const d = await flCall(was.url, 'POST', {identify:false});
+      if (d.dryRun || !d.fixture || d.fixture.identify) throw Error('Off was not confirmed');
+      flReplace(was.x, d.fixture);
+      flLost.delete(was.key);
+      return;
+    } catch (e) { failure = e; }
+  }
+  flLost.set(was.key, was);
+  flNote('Identify off unconfirmed for ' + flName(was.x) + ': ' + failure.message);
+}
+// After a read: a fixture that now says it is not identifying needs no retry.
+function flLostRead() {
+  for (const x of flFixtures()) if (flLost.has(x.key) && x.f.identify === false) flLost.delete(x.key);
+  refreshIdentify();
+}
+function flIdent(x, retry) {
   const intent = ++flIntent;
   const want = x ? {key:x.key, url:x.url, x} : null;
   flIdentQueue = flIdentQueue.catch(reportPageError).then(async () => {
     if (intent !== flIntent) return;
     const was = flIdentOn;
     if (was && (!want || was.key !== want.key || flUnconfirmed)) {
-      let failure;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const d = await flCall(was.url, 'POST', {identify:false});
-          if (d.dryRun || !d.fixture || d.fixture.identify) throw Error('Off was not confirmed');
-          flReplace(was.x, d.fixture);
-          flIdentOn = null;
-          flUnconfirmed = false;
-          break;
-        } catch (e) { failure = e; }
-      }
-      if (flIdentOn) {
-        flUnconfirmed = true;
-        flNote('Identify off unconfirmed for ' + flName(was.x) + ': ' + failure.message);
-        return;
-      }
+      await flIdentOff(was);
+      flIdentOn = null;
+      flUnconfirmed = false;
     }
+    if (retry) for (const w of [...flLost.values()]) if (w !== was) await flIdentOff(w);
     if (want && !flIdentOn && intent === flIntent) {
       flIdentOn = want;
       flUnconfirmed = true;
       try {
         const d = await flCall(want.url, 'POST', {identify:true});
         if (d.dryRun) flIdentOn = null;
-        else flReplace(want.x, d.fixture);
+        else { flReplace(want.x, d.fixture); flLost.delete(want.key); }
         flUnconfirmed = false;
       } catch (e) { flNote('Identify unconfirmed for ' + flName(want.x) + ': ' + e.message); }
     }
@@ -817,7 +846,10 @@ async function flFormGo() {
   }
   else if (f.kind === 'delete') {
     flBusy = 'Deleting…';
-    try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id, revision: l.revision || 0 })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) { flNote('Not deleted: ' + e.message); }
+    try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id, revision: l.revision || 0 })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) {
+      flNote('Not deleted: ' + e.message);
+      if (/another screen/.test(e.message)) try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next change reads it again */ }
+    }
     flBusy = '';
   } else if (f.kind === 'grid') { const p = flGridPlan(l, f); if (p.bad) return; ok = await flSave({ ...l, squares: [...l.squares, ...p.squares.map(s => ({ ...s, label: '' }))] }, `Added ${p.squares.length} squares.`); }
   else if (f.kind === 'renumber') {

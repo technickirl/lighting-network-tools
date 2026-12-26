@@ -73,6 +73,7 @@ async function readAllFixtures() {
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => { while (queue.length) await one(queue.shift()); }));
   fixturesReading = false;
   opsReadAt = Date.now();
+  flLostRead();
   renderFixtures();
 }
 

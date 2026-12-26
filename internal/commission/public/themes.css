@@ -23,3 +23,16 @@
 [data-theme=Daylight] .pill.ok {background:#ddf7e8}
 [data-theme=Daylight] .pill.err {background:#ffe5e7}
 [data-theme=Daylight] .btn-danger {background:#a41b30;color:white}
+/* Daylight: the colours style.css and nodeconfig.css fix for a dark page */
+:root[data-theme=Daylight] {--bright:#132538}
+[data-theme=Daylight] :is(.sacn-cell.on b,.nc .qs-port-num,.nc .btn:hover:not(:disabled,.pri,.sec,.dan,.warn)) {color:var(--bright)}
+[data-theme=Daylight] :is(.ru-typing-val,.ru-id,.fl-float,.pill.lan,.btn-warn:hover:not(:disabled),.nc .btn:is(.sec,.warn):hover:not(:disabled)) {color:white}
+[data-theme=Daylight] .peer-busy {color:#fca5a5}
+[data-theme=Daylight] .fl-sq {background:rgba(255,255,255,.85)}
+[data-theme=Daylight] :is(.fl-sq.ok,.fl-ctl-chip.ok) {background:#ddf7e8}
+[data-theme=Daylight] :is(.fl-sq.warn,.fl-ctl-chip.warn) {background:#fdf0d5}
+[data-theme=Daylight] :is(.fl-sq.err,.fl-ctl-chip.err) {background:#ffe5e7}
+[data-theme=Daylight] :is(.fl-sq.sel,.fl-sq.target:hover,.fl-card.picked) {background:#dcebfa}
+[data-theme=Daylight] .fl-u {filter:brightness(.5)}
+[data-theme=Daylight] .grp-cell {text-shadow:0 0 2px rgba(0,0,0,.8)}
+[data-theme=Daylight] .fl-px {background:rgba(0,0,0,.06)}

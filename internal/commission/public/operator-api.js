@@ -23,6 +23,9 @@ function deviceMatches(d) {
   return !filter || filter === d.apiKind || filter === d.family;
 }
 
+// Two different fixtures on one slot. One fixture found on two ports of a universe does not overlap itself.
+function slotConflict(owners) { return owners.some(o => o.f.uid !== owners[0].f.uid); }
+
 // Keep every endpoint, even when a UID is reported on more than one port.
 function rigInventory(nodes) {
   const records = [], slots = new Map();
@@ -44,7 +47,7 @@ function rigInventory(nodes) {
     }
   }
   for (const grid of slots.values()) for (const owners of grid) {
-    if (owners.length > 1) for (const x of owners) if (!x.problems.includes('Overlap')) x.problems.push('Overlap');
+    if (slotConflict(owners)) for (const x of owners) if (!x.problems.includes('Overlap')) x.problems.push('Overlap');
   }
   records.sort((a,b) => a.u-b.u || a.f.start-b.f.start);
   return {records,slots};

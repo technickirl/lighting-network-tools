@@ -704,6 +704,26 @@ func TestInTheWay(t *testing.T) {
 	}
 }
 
+// A patch can outlive its profile (a lost file); saving the profile again repairs it.
+func TestMissingProfileCanBeSavedAgain(t *testing.T) {
+	o, _ := testOutput(t)
+	o.load()
+	p := Profile{Name: "Wash", Channels: []Channel{{Name: "D", Type: "dimmer"}, {Name: "R", Type: "red"}}}
+	o.profiles = append(o.profiles, p)
+	if err := o.add("W 1", "Wash", 1, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	o.profiles = nil
+	if err := o.refits(p); err != nil {
+		t.Errorf("saving the lost profile again: %v", err)
+	}
+	o.profiles = append(o.profiles, p)
+	p.Channels = p.Channels[:1]
+	if err := o.refits(p); err == nil {
+		t.Error("a profile in use changed its channel count")
+	}
+}
+
 func TestOperatorStatus(t *testing.T) {
 	o, _ := testOutput(t)
 	mux := http.NewServeMux()

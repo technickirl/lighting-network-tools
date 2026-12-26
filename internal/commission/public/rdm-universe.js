@@ -65,7 +65,7 @@ async function ruReadPorts() {
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
     while (queue.length) {
       const n = queue.shift();
-      try { n.ports = (await ruCall(`${fxBase(n)}/rdm`)).ports || []; n.error = ''; }
+      try { n.ports = (await ruCall(`${fxBase(n)}/rdm`)).ports || []; n.at = new Date(); n.error = ''; }
       catch (e) { n.error = e.message; }
       ruStatus(`— reading ${++done} of ${ruNodes.filter(x => !x.skipped).length} nodes…`);
       renderRdmUni();
@@ -140,7 +140,24 @@ async function ruEachNode(items, fn) {
 }
 
 // Puts a port's new state (from the PUT's answer) into the node's list.
-function ruTakePorts(n, ports) { if (Array.isArray(ports)) n.ports = ports; }
+function ruTakePorts(n, ports) { if (Array.isArray(ports)) { n.ports = ports; n.at = new Date(); } }
+
+// Brings in the nodes and fixtures of Read all nodes, for a fixture opened from the inventory.
+// A node whose ports were read or switched here since then keeps what this view knows.
+function ruTakeInventory() {
+  const nodes = fixtureNodes.map(n => {
+    const mine = ruNodes.find(o => o.id === n.id && o.ip === n.ip);
+    const keep = mine && mine.at && !(n.at > mine.at);
+    for (const p of (keep ? mine : n).ports) {
+      const s = ruSlot(n, p);
+      if (!keep) { s.read = n.read[p.port]; continue; }
+      const q = n.ports.find(o => o.port === p.port && o.source === p.source && o.universe === p.universe);
+      if (!s.read && p.rdm && q) s.read = n.read[p.port];
+    }
+    return keep ? mine : { ...n };
+  });
+  ruNodes = [...nodes, ...ruNodes.filter(o => !fixtureNodes.some(n => n.id === o.id))];
+}
 
 async function ruSetRDM(items, on) {
   if (ruBusy() || !items.length) return;
