@@ -15,6 +15,7 @@ package commission
 // and an iPad on the same tool see the same layouts.
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -67,9 +68,10 @@ type FxCell struct {
 
 // FxLayout is one drawing.
 type FxLayout struct {
-	ID      string     `json:"id"`
-	Name    string     `json:"name"`
-	Squares []FxSquare `json:"squares"`
+	Revision uint64     `json:"revision"`
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Squares  []FxSquare `json:"squares"`
 }
 
 type fxLayoutFile struct {
@@ -212,11 +214,8 @@ func saveFxLayout(l FxLayout) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	at, top := -1, 0
+	at := -1
 	for i, o := range f.Layouts {
-		if n, _ := strconv.Atoi(strings.TrimPrefix(o.ID, "L")); n > top {
-			top = n
-		}
 		if o.ID == l.ID && l.ID != "" {
 			at = i
 		} else if strings.EqualFold(o.Name, l.Name) {
@@ -225,19 +224,26 @@ func saveFxLayout(l FxLayout) (string, error) {
 	}
 	switch {
 	case at >= 0:
+		if l.Revision != f.Layouts[at].Revision {
+			return "", fmt.Errorf("layout changed on another screen. Reload or save a copy")
+		}
+		l.Revision++
 		f.Layouts[at] = l
 	case l.ID != "":
 		return "", fmt.Errorf("that layout is no longer there: it was deleted on another screen")
 	case len(f.Layouts) >= fxLayoutMax:
 		return "", fmt.Errorf("the tool keeps %d layouts at most: delete one first", fxLayoutMax)
 	default:
-		l.ID = "L" + strconv.Itoa(top+1)
+		var id [16]byte
+		rand.Read(id[:])
+		l.ID = fmt.Sprintf("L%x", id)
+		l.Revision = 1
 		f.Layouts = append(f.Layouts, l)
 	}
 	return l.ID, writeFxLayouts(f)
 }
 
-func deleteFxLayout(id string) error {
+func deleteFxLayout(id string, revision uint64) error {
 	fxLayoutMu.Lock()
 	defer fxLayoutMu.Unlock()
 	f, err := loadFxLayouts()
@@ -246,6 +252,9 @@ func deleteFxLayout(id string) error {
 	}
 	keep := f.Layouts[:0]
 	for _, o := range f.Layouts {
+		if o.ID == id && o.Revision != revision {
+			return fmt.Errorf("layout changed on another screen. Reload before deleting")
+		}
 		if o.ID != id {
 			keep = append(keep, o)
 		}
@@ -323,13 +332,14 @@ func handleFxLayouts(w http.ResponseWriter, r *http.Request) {
 		}
 	case "delete":
 		var body struct {
-			ID string `json:"id"`
+			ID       string `json:"id"`
+			Revision uint64 `json:"revision"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			fail(err)
 			return
 		}
-		if err := deleteFxLayout(body.ID); err != nil {
+		if err := deleteFxLayout(body.ID, body.Revision); err != nil {
 			fail(err)
 			return
 		}

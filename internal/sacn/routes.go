@@ -53,7 +53,13 @@ func loadSettings() settings {
 	return s
 }
 
-func saveSettings(s settings) error {
+var settingsMu sync.Mutex
+
+func updateSettings(change func(*settings)) error {
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	s := loadSettings()
+	change(&s)
 	p := settingsPath()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -154,10 +160,9 @@ func Mount(mux *http.ServeMux) {
 			return
 		}
 		rx.SetWatch(us)
-		s := loadSettings()
-		s.Watch = FormatUniverses(us)
-		if err := saveSettings(s); err != nil {
-			luminex.Warnf("sACN: could not save the universe list: %v", err)
+		if err := updateSettings(func(s *settings) { s.Watch = FormatUniverses(us) }); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "Listening, but could not save watch list: " + err.Error()})
+			return
 		}
 		luminex.Logf("sACN: listening to universes %q", FormatUniverses(us))
 		writeJSON(w, 200, rx.Status())
