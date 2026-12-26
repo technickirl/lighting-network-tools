@@ -20,6 +20,7 @@ const soEls = {
 
 let soOn = false, soTimer = null, soBusy = false;
 let so = null;                 // the last /api/sacn/out answer
+const soLevelErrors = new Map(); // universe → last refused level write
 let soError = '';              // why the last Start, Stop or Clear failed
 let soTab = load('commission.soTab', 'fixtures');
 let soFilled = false;          // the bar's inputs were filled from the server once
@@ -136,10 +137,10 @@ function soFlush() {
   soQueue.clear();
   for (const [universe,q] of batches) {
     soPost('levels', {universe, set:[...q]}).then(() => {
-      if (soError.startsWith('Could not set levels')) { soError = ''; soRender(); }
+      if (soLevelErrors.delete(universe)) soRender();
     }, e => {
       if (e.message === SO_CANCELLED) return; // Stop did that on purpose
-      soError = 'Could not set levels: ' + e.message;
+      soLevelErrors.set(universe, 'Could not set levels on universe ' + universe + ': ' + e.message);
       soRender();
     });
   }
@@ -244,6 +245,10 @@ function soRender() {
   const lines = [];
   let cls = 'banner';
   if (soError) { lines.push(esc(soError)); cls = 'banner err'; }
+  for (const message of soLevelErrors.values()) {
+    lines.push(esc(message));
+    cls = 'banner err';
+  }
   if (so.error) { lines.push(esc(so.error)); cls = 'banner err'; }
   if (running && so.dry) lines.push('DRY RUN: the output is running but nothing is sent to the network.');
   if (so.rxError) { lines.push(`Cannot listen for other sACN sources (${esc(so.rxError)}), so a console sending to these universes would not be shown here.`); cls = 'banner err'; }
