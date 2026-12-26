@@ -24,6 +24,8 @@ jobs:
         run: go test ./...
       - name: test the numbering planner
         run: node internal/commission/combo_test.js
+      - name: test operator workflows
+        run: node internal/commission/operator_test.js
       - name: build (linux)
         run: go build ./...
       - name: build (mac arm64, mac x64, windows x64, pi)

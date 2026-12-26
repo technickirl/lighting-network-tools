@@ -226,6 +226,7 @@ func (p *Profile) validate() error {
 
 // Fixture is one patched fixture.
 type Fixture struct {
+	RDMKey   string `json:"rdmKey,omitempty"`
 	ID       int    `json:"id"`
 	Name     string `json:"name"`
 	Profile  string `json:"profile"`
@@ -235,6 +236,7 @@ type Fixture struct {
 
 // output is the controller's state: one per process.
 type output struct {
+	unsaved  map[string]string
 	mu       sync.Mutex
 	sender   *Sender
 	loaded   bool
@@ -373,6 +375,15 @@ func (o *output) setSend(universe int, on bool) error {
 	return nil
 }
 
+func (o *output) recordSave(what string, err error) {
+	if o.unsaved == nil {
+		o.unsaved = make(map[string]string)
+	}
+	delete(o.unsaved, what)
+	if err != nil {
+		o.unsaved[what] = what + ": " + err.Error()
+	}
+}
 func (o *output) save(what string) {
 	var err error
 	if what == "profiles" {
@@ -392,6 +403,7 @@ func (o *output) save(what string) {
 		err = writeFile(beside("sacn-patch.json"), o.fixtures)
 		defer o.save("send") // a patch change can let a universe go
 	}
+	o.recordSave(what, err)
 	if err != nil {
 		luminex.Warnf("sACN: could not save the %s: %v", what, err)
 	}
@@ -558,6 +570,14 @@ func (o *output) refits(p Profile) error {
 			}
 		}
 	}
+	if o.profile(p.Name) == nil {
+		return nil // new, or gone while fixtures still name it: saving it again is how those are repaired
+	}
+	for _, f := range o.fixtures {
+		if strings.EqualFold(f.Profile, p.Name) && o.footprint(f) != n {
+			return fmt.Errorf("remove patched fixtures using %q before changing its channel count", p.Name)
+		}
+	}
 	return nil
 }
 
@@ -575,6 +595,12 @@ var trailingNumber = regexp.MustCompile(`^(.*?)(\d+)$`)
 
 // add patches count fixtures in a row from the address, numbering their names.
 func (o *output) add(name, profile string, universe, address, count int) error {
+	return o.addWithIdentity(name, profile, universe, address, count, "")
+}
+func (o *output) addWithIdentity(name, profile string, universe, address, count int, key string) error {
+	if key != "" && (count != 1 || len(key) > 512) {
+		return fmt.Errorf("invalid fixture identity")
+	}
 	p := o.profile(profile)
 	name = strings.TrimSpace(name)
 	switch {
@@ -608,7 +634,7 @@ func (o *output) add(name, profile string, universe, address, count int) error {
 		first, _ = strconv.Atoi(m[2])
 	}
 	for i := 0; i < count; i++ {
-		f := Fixture{ID: o.nextID, Name: name, Profile: p.Name, Universe: universe, Address: address + i*n}
+		f := Fixture{RDMKey: key, ID: o.nextID, Name: name, Profile: p.Name, Universe: universe, Address: address + i*n}
 		if numbered {
 			f.Name = stem + strconv.Itoa(first+i)
 		} else if count > 1 {
@@ -827,6 +853,7 @@ type outUniverse struct {
 }
 
 type outState struct {
+	Unsaved []string `json:"unsaved,omitempty"`
 	SenderState
 	Dry        bool              `json:"dry"`
 	Interfaces []OutputInterface `json:"interfaces"`
@@ -851,6 +878,9 @@ func (o *output) state() outState {
 		SenderState: o.sender.State(), Dry: luminex.DryRun, Interfaces: OutputInterfaces(),
 		Universes: []outUniverse{}, Fixtures: []fixtureView{}, Profiles: o.allProfiles(), Types: ChannelTypes,
 		MaxOutput: MaxOutput, Folder: filepath.Dir(settingsPath()), RxError: rxError,
+	}
+	for _, msg := range o.unsaved {
+		st.Unsaved = append(st.Unsaved, msg)
 	}
 	if !st.Running {
 		s := loadSettings()
@@ -914,6 +944,23 @@ const gdtfMaxFile = 64 << 20 // a .gdtf with 3D models in it can be tens of MB
 // mountOutput registers the controller's API.
 func mountOutput(mux *http.ServeMux) {
 	o := out
+	// The shell only needs metadata. Do not start discovery or load the patch here.
+	mux.HandleFunc("GET /api/sacn/out/status", func(w http.ResponseWriter, r *http.Request) {
+		o.mu.Lock()
+		st := o.sender.State()
+		us := []uint16{}
+		for _, u := range o.sender.Universes() {
+			if o.sender.Sending(u) {
+				us = append(us, u)
+			}
+		}
+		warnings := []string{}
+		for _, msg := range o.unsaved {
+			warnings = append(warnings, msg)
+		}
+		o.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"running": st.Running, "dry": luminex.DryRun, "priority": st.Priority, "interface": st.Interface, "sendTo": st.SendTo, "universes": us, "error": st.Error, "unsaved": warnings})
+	})
 	fail := func(w http.ResponseWriter, err error) { writeJSON(w, 400, map[string]string{"error": err.Error()}) }
 	// do runs a change with the state locked and answers with the new state.
 	do := func(w http.ResponseWriter, change func() error) {
@@ -972,12 +1019,14 @@ func mountOutput(mux *http.ServeMux) {
 			default:
 				return fmt.Errorf("send to %q: it is multicast or unicast", body.SendTo)
 			}
-			s := loadSettings()
-			if body.SendTo == SendMulticast {
-				s.Interface = body.Interface // unicast has none; the last one stays for multicast
-			}
-			s.Priority, s.Name, s.SendTo = body.Priority, name, body.SendTo
-			if err := saveSettings(s); err != nil {
+			err := updateSettings(func(s *settings) {
+				if body.SendTo == SendMulticast {
+					s.Interface = body.Interface // unicast has none; the last one stays for multicast
+				}
+				s.Priority, s.Name, s.SendTo = body.Priority, name, body.SendTo
+			})
+			o.recordSave("output settings", err)
+			if err != nil {
 				luminex.Warnf("sACN: could not save the output settings: %v", err)
 			}
 			return nil
@@ -1079,6 +1128,7 @@ func mountOutput(mux *http.ServeMux) {
 			Universe int    `json:"universe"`
 			Address  int    `json:"address"`
 			Count    int    `json:"count"`
+			RDMKey   string `json:"rdmKey"`
 			// OverOthers patches onto a universe the running output would then start sending over another source.
 			OverOthers bool `json:"overOthers"`
 		}
@@ -1095,7 +1145,9 @@ func mountOutput(mux *http.ServeMux) {
 		if body.Count == 0 {
 			body.Count = 1
 		}
-		do(w, func() error { return o.add(body.Name, body.Profile, body.Universe, body.Address, body.Count) })
+		do(w, func() error {
+			return o.addWithIdentity(body.Name, body.Profile, body.Universe, body.Address, body.Count, body.RDMKey)
+		})
 	})
 	mux.HandleFunc("POST /api/sacn/out/fixtures/remove", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

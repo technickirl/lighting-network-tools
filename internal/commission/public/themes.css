@@ -1,0 +1,38 @@
+#colourScheme { font: 600 14px var(--sans); color: var(--text); background: var(--raised); border: 1px solid var(--border2); border-radius: 5px; padding: 8px; min-height: 44px; }
+#colourScheme:focus-visible { outline: 2px solid var(--accent); }
+:root[data-theme=Graphite] {
+  --bg:#101112; --surface:#1a1c1e; --raised:#272a2e; --border:#353a40; --border2:#555d66;
+  --text:#f0f1f2; --muted:#b0b7c0; --accent:#d2d9e0; --accent-rgb:210,217,224; color-scheme:dark;
+}
+:root[data-theme=Daylight] {
+  --bg:#e9eef3; --surface:#fff; --raised:#f1f5f9; --border:#cbd5e1; --border2:#889bac;
+  --text:#182839; --muted:#475c70; --accent:#005e99; --accent-rgb:0,94,153; color-scheme:light;
+}
+:root {accent-color:var(--accent)}
+:root:is([data-theme=Graphite],[data-theme=Daylight]) {--error:#ff8486;--warn:#ffc467;--info:#8abfff;--ok:#60dd9a}
+:root[data-theme=Daylight] {--error:#a21b32;--warn:#864800;--info:#175b9b;--ok:#126442}
+:root:is([data-theme=Graphite],[data-theme=Daylight]) :is(.sub-tab.active,.node-chip.active,.uni-chip.active,.nc .subtabs .btn.active-tab) {color:var(--text)}
+:root:is([data-theme=Graphite],[data-theme=Daylight]) #opsTable tbody tr:is(:hover,.picked) {background:rgba(var(--accent-rgb),.15)}
+:root:is([data-theme=Graphite],[data-theme=Daylight]) .opsChannels .occupied {background:rgba(var(--accent-rgb),.24);color:var(--text);border-color:rgba(var(--accent-rgb),.5)}
+:root:is([data-theme=Graphite],[data-theme=Daylight]) .opsChannels .picked {background:#086247;color:white;border-color:#68ecc5}
+:root:is([data-theme=Graphite],[data-theme=Daylight]) .opsChannels .conflict {background:#a62437;color:white;border-color:#ff8b96}
+[data-theme=Daylight] :is(.btn-primary,.view-toggle button.on,.step-num,.ru-key.go,.so-badge,.nc .btn.pri,.nc .btn.pri:hover) {color:white!important}
+[data-theme=Daylight] .nc {--bright:#132538;--purple:#62419e}
+[data-theme=Daylight] :is(.opsIssueText,#opsAge,#opsTX[data-status=unknown],#opsTX[data-status=armed]) {color:#884100}
+[data-theme=Daylight] .so-bar.so-live {background:#ffe9eb}
+[data-theme=Daylight] .pill.ok {background:#ddf7e8}
+[data-theme=Daylight] .pill.err {background:#ffe5e7}
+[data-theme=Daylight] .btn-danger {background:#a41b30;color:white}
+/* Daylight: the colours style.css and nodeconfig.css fix for a dark page */
+:root[data-theme=Daylight] {--bright:#132538}
+[data-theme=Daylight] :is(.sacn-cell.on b,.nc .qs-port-num,.nc .btn:hover:not(:disabled,.pri,.sec,.dan,.warn)) {color:var(--bright)}
+[data-theme=Daylight] :is(.ru-typing-val,.ru-id,.fl-float,.pill.lan,.btn-warn:hover:not(:disabled),.nc .btn:is(.sec,.warn):hover:not(:disabled)) {color:white}
+[data-theme=Daylight] .peer-busy {color:#fca5a5}
+[data-theme=Daylight] .fl-sq {background:rgba(255,255,255,.85)}
+[data-theme=Daylight] :is(.fl-sq.ok,.fl-ctl-chip.ok) {background:#ddf7e8}
+[data-theme=Daylight] :is(.fl-sq.warn,.fl-ctl-chip.warn) {background:#fdf0d5}
+[data-theme=Daylight] :is(.fl-sq.err,.fl-ctl-chip.err) {background:#ffe5e7}
+[data-theme=Daylight] :is(.fl-sq.sel,.fl-sq.target:hover,.fl-card.picked) {background:#dcebfa}
+[data-theme=Daylight] .fl-u {filter:brightness(.5)}
+[data-theme=Daylight] .grp-cell {text-shadow:0 0 2px rgba(0,0,0,.8)}
+[data-theme=Daylight] .fl-px {background:rgba(0,0,0,.06)}

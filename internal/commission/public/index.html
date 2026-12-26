@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Lighting Network Tools</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/operator.css">
+<link rel="stylesheet" href="/themes.css">
+<script src="/themes.js"></script>
 <script src="/layout.js"></script>
 </head>
 <body>
@@ -14,9 +17,16 @@
     <div id="dryBadge" class="pill dry hidden">DRY RUN — nothing is sent</div>
     <div class="header-rule"></div>
     <div id="connPill" class="pill">connecting…</div>
+    <div id="opsBar" class="hidden">
+      <span class="muted" id="opsActivity"></span>
+      <button id="opsIdentify" class="btn hidden"></button>
+      <button id="opsTX" data-work="sacnout">Output unknown</button>
+      <button id="opsStop" class="btn btn-danger">Stop output</button>
+    </div>
   </header>
 
   <main class="main">
+    <div id="opsAlert" role="alert" class="banner err hidden"></div>
     <div id="banner" class="banner hidden"></div>
     <!-- Another copy of the tool on the network: shown on every tab. -->
     <div id="peersBanner" class="banner hidden"></div>
@@ -24,28 +34,51 @@
     <!-- Only in a tool with a configure page; without one the address view is all there is. -->
     <div id="viewTabs" class="hidden">
       <div class="view-tabs">
-        <button class="view-tab" data-group="devices">Devices</button>
-        <button class="view-tab" data-group="node">Node</button>
+        <button class="view-tab" data-group="overview">Overview</button>
+        <button class="view-tab" data-group="devices">Network</button>
         <button class="view-tab" data-group="fixtures">Fixtures</button>
-        <button class="view-tab" data-group="sacn">sACN</button>
+        <button class="view-tab" data-group="monitor">Monitor</button>
+        <button class="view-tab" data-group="control">Control</button>
+        <button class="btn btn-small" id="opsPrefs" aria-controls="opsSettings" aria-expanded="true">Settings &amp; history</button>
       </div>
-      <!-- The parts of Devices and of sACN. All devices comes first: it has no ticks, no Apply and no Factory reset. -->
       <div id="subTabs" class="sub-tabs">
-        <button class="sub-tab" data-view="configure" data-in="devices">All devices</button>
+        <button class="sub-tab" data-view="configure" data-in="devices">Devices</button>
+        <button class="sub-tab" data-view="node" data-in="devices">Inspector</button>
         <button class="sub-tab" data-view="address" data-in="devices">Address &amp; reset</button>
-        <button class="sub-tab" data-view="groups" data-in="devices">Groups</button>
-        <button class="sub-tab" data-view="fixtures" data-in="fixtures">All nodes</button>
+        <button class="sub-tab" data-view="groups" data-in="devices">Switch groups</button>
+        <button class="sub-tab" data-view="inventory" data-in="fixtures">Inventory</button>
+        <button class="sub-tab" data-view="patch" data-in="fixtures">DMX patch</button>
+        <button class="sub-tab" data-view="fixtures" data-in="fixtures">By node</button>
         <button class="sub-tab" data-view="rdmuni" data-in="fixtures">By universe</button>
         <button class="sub-tab" data-view="fxlayout" data-in="fixtures">Layout</button>
-        <button class="sub-tab" data-view="sacn" data-in="sacn">View</button>
-        <button class="sub-tab" data-view="sacnout" data-in="sacn">Control</button>
       </div>
     </div>
+    <section id="opsOverview" class="hidden" aria-label="Rig overview"></section>
+    <section id="opsInventory" class="step-card hidden">
+      <div class="step-head">Fixture inventory <span class="muted" id="opsCount"></span></div>
+      <div class="step-body">
+        <div class="opsTools">
+          <button class="btn" id="opsRead">Read all nodes</button>
+          <input type="search" id="opsFind" aria-label="Find fixture" placeholder="Fixture, UID, model, node…">
+          <select id="opsUniverse" aria-label="Universe"></select>
+          <label><input type="checkbox" id="opsProblems"> Problems only</label>
+        </div>
+        <div id="opsGrid"></div>
+        <div id="opsDetail"></div>
+        <div id="opsTable" class="opsScroll"></div>
+        <p id="opsNote" role="status"></p>
+      </div>
+    </section>
 
     <!-- For a system that is already addressed: nothing in this view changes an address. -->
     <section id="configureView" class="step-card hidden">
       <div class="step-head">Devices <span id="configScanStatus" class="muted"></span></div>
       <div class="step-body">
+        <div class="opsTools">
+          <input type="search" id="opsDevice" placeholder="Name, IP, model, serial…" aria-label="Find device">
+          <select id="opsFilter" aria-label="Device filter"><option value="">All devices</option><option value="issue">Problems only</option><option value="offline">Unreachable</option><option value="luminode">Nodes</option><option value="gigacore">Switches</option></select>
+          <label><input type="checkbox" id="opsCompact"> Compact</label>
+        </div>
         <div id="configureList"></div>
         <div class="btn-row"><button class="btn" id="btnScanConfigure">⟳ Scan</button></div>
         <div id="addDevice" class="add-device hidden">
@@ -59,7 +92,7 @@
 
     <!-- One node's configure page, loaded into #nodeHost the first time a node is opened (node.js). -->
     <section id="nodeView" class="step-card hidden">
-      <div class="step-head">Node</div>
+      <div class="step-head">Node <button class="btn btn-small" data-work="configure">Back to devices</button><button class="btn btn-small" id="opsExpand">Expand inspector</button></div>
       <div class="node-pick">
         <div id="nodeChips" class="node-chips"></div>
         <div id="nodeHint" class="log-line"></div>
@@ -84,7 +117,7 @@
     <section id="fixturesView" class="step-card hidden">
       <div class="step-head">Fixtures <span id="fixturesStatus" class="muted"></span></div>
       <div class="step-body">
-        <div class="muted groups-help">RDM fixtures on every LumiNode, from the ports with RDM on. Reading asks each fixture over Art-Net and changes nothing. To turn RDM on for a port, open the node with Configure and use its RDM tab.</div>
+        <details><summary>About this view</summary><div class="muted groups-help">RDM fixtures on every LumiNode, from the ports with RDM on. Reading asks each fixture over Art-Net and changes nothing. To turn RDM on for a port, open the node with Configure and use its RDM tab.</div></details>
         <div class="btn-row">
           <button class="btn" id="btnReadFixtures">⟳ Read all nodes</button>
           <button class="btn" id="btnFixturesCsv" disabled title="Read the fixtures first">⇩ Export CSV</button>
@@ -122,9 +155,10 @@
 
     <!-- sACN viewer: listens only. Joining a universe's multicast group is the only thing it sends. -->
     <section id="sacnView" class="step-card hidden">
+      <div id="opsAge" role="status"></div>
       <div class="step-head">sACN: what is arriving <span id="sacnStatus" class="muted"></span></div>
       <div class="step-body">
-        <div class="muted groups-help">Shows the levels arriving on each sACN universe and who is sending them. It only listens: nothing here changes a level or a device. Universes that a console announces are added by themselves; type any others.</div>
+        <details><summary>About this view</summary><div class="muted groups-help">Shows the levels arriving on each sACN universe and who is sending them. It only listens: nothing here changes a level or a device. Universes that a console announces are added by themselves; type any others.</div></details>
         <div class="sacn-watch">
           <label for="sacnWatch">Universes to listen to</label>
           <input type="text" id="sacnWatch" placeholder="1-8, 33" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -338,11 +372,21 @@
     <div id="netInfo" class="netinfo"></div>
   </main>
 
-  <aside class="sidebar">
+  <aside class="sidebar" id="opsSettings">
     <!-- Only in a tool that offers it (Commission): access from an iPad on the network, with a PIN. -->
     <div id="lanBox" class="lan-box hidden">
       <div class="sidebar-header" title="Lets an iPad or another computer on the network open this tool, with the PIN">Remote access <button id="btnLan" class="btn btn-small" disabled title="Reading…">…</button></div>
       <div id="lanBody" class="lan-body"></div>
+    </div>
+    <div class="layout-box">
+      <div class="sidebar-header">
+        <label for="colourScheme">Colour scheme</label>
+        <select id="colourScheme">
+          <option>Original</option>
+          <option>Graphite</option>
+          <option>Daylight</option>
+        </select>
+      </div>
     </div>
     <!-- Each browser remembers its own choice (layout.js). -->
     <div class="layout-box">
@@ -386,6 +430,7 @@
   </div>
 </div>
 
+<script src="/operator-api.js"></script>
 <script src="/combo.js"></script>
 <script src="/app.js"></script>
 <script src="/porttiles.js"></script>
@@ -398,5 +443,6 @@
 <script src="/sacn.js"></script>
 <script src="/sacn-out.js"></script>
 <script src="/lan.js"></script>
+<script src="/operator.js"></script>
 </body>
 </html>

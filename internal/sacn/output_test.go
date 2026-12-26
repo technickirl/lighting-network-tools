@@ -2,7 +2,6 @@ package sacn
 
 import (
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -321,24 +320,14 @@ func TestOutputRoutes(t *testing.T) {
 	_, c := testOutput(t)
 	mux := http.NewServeMux()
 	Mount(mux)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
 	call := func(path, body string) (int, string) {
-		t.Helper()
-		var res *http.Response
-		var err error
+		method := "POST"
 		if body == "" {
-			res, err = http.Get(srv.URL + path)
-		} else {
-			res, err = http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+			method = "GET"
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		var sb strings.Builder
-		_ = res.Write(&sb)
-		return res.StatusCode, sb.String()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
 	}
 	for _, s := range []struct {
 		path, body string
@@ -358,7 +347,7 @@ func TestOutputRoutes(t *testing.T) {
 		{"/api/sacn/out/fixtures/add", `{"name":"B 1","profile":"Two","universe":4,"address":1,"count":2}`, 200, `"name":"B 2","profile":"Two","universe":4,"address":3`},
 		{"/api/sacn/out/profiles/save", `{"name":"Two","channels":[{"name":"D","type":"dimmer"},{"name":"R","type":"red"},{"name":"G","type":"green"}]}`, 400, `would overlap \"B 2\"`},
 		{"/api/sacn/out/profiles/save", `{"name":"Two","channels":[{"name":"Dim","type":"dimmer"},{"name":"Red","type":"red"}]}`, 200, `{"name":"Dim","type":"dimmer"`},
-		{"/api/sacn/out/profiles/save", `{"name":"Two","channels":[{"name":"Dim","type":"dimmer"}]}`, 200, `{"name":"Dim","type":"dimmer"`},
+		{"/api/sacn/out/profiles/save", `{"name":"Two","channels":[{"name":"Dim","type":"dimmer"}]}`, 400, "before changing its channel count"},
 		{"/api/sacn/out/profiles/save", `{"name":"Bad","channels":[{"name":"D","type":"dimmer","highlight":300}]}`, 400, "highlight level runs from 0 to 255"},
 		{"/api/sacn/out/profiles/delete", `{"name":"mine"}`, 400, "uses this profile"},
 		{"/api/sacn/out/levels", `{"universe":3,"set":[[512,256]]}`, 400, "levels run from 0 to 255"},
@@ -641,17 +630,10 @@ func TestOtherSourceInTheWay(t *testing.T) {
 	rx, _ := Shared()
 	mux := http.NewServeMux()
 	Mount(mux)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
 	call := func(path, body string) (int, string) {
-		t.Helper()
-		res, err := http.Post(srv.URL+"/api/sacn/out/"+path, "application/json", strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		b, _ := io.ReadAll(res.Body)
-		return res.StatusCode, string(b)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/sacn/out/"+path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
 	}
 	expect := func(path, body string, code int, want string) {
 		t.Helper()
@@ -719,5 +701,54 @@ func TestInTheWay(t *testing.T) {
 		if got := inTheWay(heard, c.us, c.priority); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%v at %d: %q, want %q", c.us, c.priority, got, c.want)
 		}
+	}
+}
+
+// A patch can outlive its profile (a lost file); saving the profile again repairs it.
+func TestMissingProfileCanBeSavedAgain(t *testing.T) {
+	o, _ := testOutput(t)
+	o.load()
+	p := Profile{Name: "Wash", Channels: []Channel{{Name: "D", Type: "dimmer"}, {Name: "R", Type: "red"}}}
+	o.profiles = append(o.profiles, p)
+	if err := o.add("W 1", "Wash", 1, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	o.profiles = nil
+	if err := o.refits(p); err != nil {
+		t.Errorf("saving the lost profile again: %v", err)
+	}
+	o.profiles = append(o.profiles, p)
+	p.Channels = p.Channels[:1]
+	if err := o.refits(p); err == nil {
+		t.Error("a profile in use changed its channel count")
+	}
+}
+
+func TestOperatorStatus(t *testing.T) {
+	o, _ := testOutput(t)
+	mux := http.NewServeMux()
+	mountOutput(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/sacn/out/status", nil))
+	if o.loaded || w.Code != 200 || !strings.Contains(w.Body.String(), `"running":false`) {
+		t.Fatal(w.Body.String())
+	}
+	o.load()
+	if err := o.addWithIdentity("Desk", "Dimmer", 1, 1, 1, "fixture-A"); err != nil {
+		t.Fatal(err)
+	}
+	o.loaded = false
+	o.fixtures = nil
+	o.load()
+	if len(o.fixtures) != 1 || o.fixtures[0].RDMKey != "fixture-A" {
+		t.Fatal(o.fixtures)
+	}
+	o.recordSave("patch", os.ErrPermission)
+	if len(o.state().Unsaved) != 1 {
+		t.Fatal("missing save warning")
+	}
+	o.save("patch")
+	if len(o.state().Unsaved) != 0 {
+		t.Fatal("warning after successful save")
 	}
 }

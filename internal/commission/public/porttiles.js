@@ -23,7 +23,9 @@
   function wanted(d) {
     return (isNode(d) || isSwitch(d)) && d.reachable && !d.sharedIp && !inRunningJob(d.id);
   }
-  function onShow() { return !!state && !document.hidden && currentView() === 'configure' && !jobActive(); }
+  // The list is also on show above an open node, docked there by setView.
+  function listShown() { const v = currentView(); return v === 'configure' || (v === 'node' && $('configureList').classList.contains('opsDock')); }
+  function onShow() { return !!state && !document.hidden && listShown() && !jobActive(); }
 
   const COLOUR = /^#[0-9a-f]{3,8}$/i;   // a colour is text from the device: only a plain hex one goes into a style
   function stripe(colors) {

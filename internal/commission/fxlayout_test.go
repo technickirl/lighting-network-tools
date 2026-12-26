@@ -14,17 +14,24 @@ func TestFxLayouts(t *testing.T) {
 
 	l := FxLayout{Name: " Front truss ", Squares: []FxSquare{{X: 0, Y: 0, Universe: 1, Address: 1, Footprint: 10}, {X: 1, Y: 0, Universe: 1, Address: 11, Footprint: 10}}}
 	id, err := saveFxLayout(l)
-	if err != nil || id != "L1" {
+	if err != nil || id == "" {
 		t.Fatalf("save: %q %v", id, err)
 	}
 	if _, err := saveFxLayout(FxLayout{Name: "front TRUSS"}); err == nil || !strings.Contains(err.Error(), "already a layout") {
 		t.Errorf("a second layout of that name: %v", err)
 	}
 	// Replacing by ID keeps the ID; an ID that is gone is refused.
+	l.Revision = 1
 	l.ID, l.Name = id, "Front"
 	l.Squares = append(l.Squares, FxSquare{X: 2, Y: 0, Universe: 2, Address: 503, Footprint: 10})
 	if got, err := saveFxLayout(l); err != nil || got != id {
 		t.Errorf("replace: %q %v", got, err)
+	}
+	if _, err := saveFxLayout(l); err == nil {
+		t.Fatal("stale edit accepted")
+	}
+	if err := deleteFxLayout(id, 1); err == nil {
+		t.Fatal("stale delete accepted")
 	}
 	if _, err := saveFxLayout(FxLayout{ID: "L9", Name: "Gone"}); err == nil {
 		t.Error("a layout that was deleted was saved again")
@@ -96,13 +103,34 @@ func TestFxLayouts(t *testing.T) {
 	if err := placeFx(1, 11, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteFxLayout(id); err != nil {
+	if err := deleteFxLayout(id, 2); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteFxLayout("L2"); err != nil {
+	if err := deleteFxLayout(f.Layouts[1].ID, 1); err != nil {
 		t.Fatal(err)
 	}
 	if f, _ = loadFxLayouts(); len(f.Layouts) != 0 || len(f.Placed) != 0 {
 		t.Errorf("after delete: %+v", f)
+	}
+}
+
+func TestLayoutIDSurvivesDeletion(t *testing.T) {
+	old := fxLayoutPath
+	path := filepath.Join(t.TempDir(), "layouts.json")
+	fxLayoutPath = func() string { return path }
+	t.Cleanup(func() { fxLayoutPath = old })
+	a, err := saveFxLayout(FxLayout{Name: "Front"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = deleteFxLayout(a, 1); err != nil {
+		t.Fatal(err)
+	}
+	b, err := saveFxLayout(FxLayout{Name: "Back"})
+	if err != nil || a == b {
+		t.Fatalf("new ID %q, previous %q, error %v", b, a, err)
+	}
+	if _, err = saveFxLayout(FxLayout{ID: a, Revision: 1, Name: "Stale"}); err == nil {
+		t.Fatal("deleted layout overwritten")
 	}
 }

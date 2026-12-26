@@ -27,7 +27,6 @@ const soLevels = {};           // universe → Uint8Array(512), this page's copy
 const soHold = new Map();      // "universe:address" → time until which the server's level is ignored
 const soQueue = new Map();     // universe → Map(address → level) waiting to be posted
 let soFlushTimer = null;
-let soFlushing = null;         // the post of the queue that is under way, so Clear can wait for it
 const soOpen = new Set();      // fixture ids whose other channels are shown
 const soPick = new Set();      // selected fixture ids: the one at the lowest address is their master
 let soTilesSig = '', soProfilesSig = '', soIfaceSig = '', soProfileOptsSig = '', soGridSig = '';
@@ -42,30 +41,66 @@ function sacnOutShown(on) {
   if (on === soOn) return;
   soOn = on;
   clearInterval(soTimer);
-  if (!on) return;
+  if (!on) { soEls.over.checked = false; return; }
   soPoll();
   soTimer = setInterval(soPoll, 500);
 }
 
 // Every post carries the "Send over other sources" tick: the server refuses to begin
 // sending a universe another source is on without it (start, send, levels, fixtures/add).
-async function soPost(path, body) {
-  const r = await fetch('/api/sacn/out/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ overOthers: soEls.over.checked }, body)) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-  return d;
+const SO_CANCELLED = 'Cancelled by Stop output';
+let soWrites = Promise.resolve();
+let soEpoch = 0, soStopGeneration = 0;
+function soPost(path, body = {}) {
+  // Capture permission at gesture time, never after a slow request.
+  const payload = {...body, overOthers:soEls.over.checked && soOn};
+  const generation = soStopGeneration;
+  const send = () => {
+    if (generation !== soStopGeneration && ['start','levels','fixtures/highlight'].includes(path)) {
+      throw Error(SO_CANCELLED);
+    }
+    return operatorRequest('/api/sacn/out/' + path, payload);
+  };
+  ++soEpoch;
+  if (path === 'stop') {
+    ++soStopGeneration;
+    soEls.over.checked = false;
+    soQueue.clear();
+    soHold.clear();
+    return send(); // Stop must never wait for a fader.
+  }
+  if (path === 'release') {
+    soQueue.delete(body.universe);
+    for (const key of soHold.keys()) if (key.startsWith(body.universe + ':')) soHold.delete(key);
+  } else if (path === 'fixtures/remove' || path === 'profiles/save' || path === 'start') {
+    if (soQueue.size) soFlush();
+    soHold.clear();
+  }
+  const run = soWrites.then(send);
+  soWrites = run.catch(() => {});
+  return run;
 }
 
 async function soPoll() {
   if (soBusy || document.hidden) return;
   soBusy = true;
-  try { soApply(await fxCall('/api/sacn/out')); } catch (e) { soError = 'This page cannot reach the tool: ' + e.message; soRender(); }
+  const epoch = soEpoch;
+  try {
+    const snapshot = await fxCall('/api/sacn/out');
+    if (epoch === soEpoch) {
+      if (soError.startsWith('This page cannot reach')) soError = '';
+      soApply(snapshot);
+    }
+  } catch (e) { soError = 'This page cannot reach the tool: ' + e.message; soRender(); }
   soBusy = false;
 }
 
 function soApply(state) {
   if (!state || !state.universes) return;
+  if (so && so.running && !state.running) soEls.over.checked = false;
+  const refreshProfiles = state.profiles && typeof flProfs !== 'undefined' && currentView() === 'fxlayout' && JSON.stringify(so?.profiles) !== JSON.stringify(state.profiles);
   so = state;
+  if (refreshProfiles) { flHtml = null; renderFxLayout(true); }
   const now = Date.now(), seen = new Set();
   for (const u of so.universes) {
     seen.add(String(u.universe));
@@ -95,36 +130,26 @@ function soSet(u, pairs) {
 }
 
 function soFlush() {
+  clearTimeout(soFlushTimer);
   soFlushTimer = null;
-  const batches = [...soQueue.entries()];
+  const batches = [...soQueue];
   soQueue.clear();
-  const prev = soFlushing;
-  const run = (async () => {
-    await prev;                // posts go out in the order they were made
-    for (const [u, q] of batches) {
-      try { await soPost('levels', { universe: u, set: [...q.entries()] }); soError = ''; }
-      catch (e) { soError = 'Could not set levels: ' + e.message; soRender(); }
-    }
-  })();
-  soFlushing = run;
-  run.finally(() => { if (soFlushing === run) soFlushing = null; });
-  return run;
-}
-
-// Clear drops the fader moves still waiting to be posted and goes out after any post
-// already under way, so a move made just before it cannot bring a cleared level back.
-async function soClear() {
-  for (;;) {
-    clearTimeout(soFlushTimer);
-    soFlushTimer = null;
-    soQueue.clear();
-    soHold.clear();
-    const f = soFlushing;
-    if (!f) break;
-    await f;
-    if (soFlushing === f) soFlushing = null;
+  for (const [universe,q] of batches) {
+    soPost('levels', {universe, set:[...q]}).then(() => {
+      if (soError.startsWith('Could not set levels')) { soError = ''; soRender(); }
+    }, e => {
+      if (e.message === SO_CANCELLED) return; // Stop did that on purpose
+      soError = 'Could not set levels: ' + e.message;
+      soRender();
+    });
   }
-  await soCommand('clear');
+}
+function soClear() {
+  clearTimeout(soFlushTimer);
+  soFlushTimer = null;
+  soQueue.clear();
+  soHold.clear();
+  return soCommand('clear');
 }
 
 // ─── The output bar ─────────────────────────────────────────────────────────
@@ -585,10 +610,24 @@ function sacnProfilesWanted(then) {
   fxCall('/api/sacn/out').then(d => { if (!so) soApply(d); then(); }).catch(() => { soAsked = false; });
 }
 
+function fixtureIdentity(f) {
+  return JSON.stringify([f.uid || '', f.manufacturerId || 0, f.modelId || f.model || '', f.personality || f.personalityName || '', f.footprint]);
+}
+// The "Send over other sources" tick counts only while Control is open, so a refusal met on
+// another view says what to do there, after which Patch works from anywhere.
+async function soPatchAdd(body) {
+  try { return await soPost('fixtures/add', body); }
+  catch (e) {
+    if (soOn || !/Send over other sources/.test(e.message)) throw e;
+    throw Error(e.message.replace(/ Tick "Send over other sources".*$/, '') + ` To patch it anyway, open Control, tick "Send over other sources" and add or tick universe ${body.universe} there, then press Patch again.`);
+  }
+}
 async function sacnPatchOne(f, universe, slotsUrl) {
-  if (!so) soApply(await fxCall('/api/sacn/out'));
+  const rdmKey = fixtureIdentity(f);
+  if (!so || (!soOn && !fxPatching)) soApply(await fxCall('/api/sacn/out'));
   const name = (f.label || f.model || f.uid).slice(0, 60);
   const there = so.fixtures.find(x => x.universe === universe && x.address === f.start && x.channels.length === f.footprint);
+  if (there && (!f.uid || there.rdmKey !== rdmKey)) throw Error('Address occupied by ' + there.name + ' (' + there.profile + '). Fixture identity or mode differs or is unverified. Review the patch.');
   if (there) return { status: 'already', name, profile: there.profile, made: false, text: `${name} is already in the patch at universe ${universe}, address ${f.start}${there.name === name ? '' : `, as ${there.name}`}.` };
   // What the server would refuse, said before a profile is made for a fixture that then cannot be patched.
   const end = f.start + f.footprint - 1;
@@ -598,7 +637,7 @@ async function sacnPatchOne(f, universe, slotsUrl) {
   // An imported GDTF profile that is this model and personality comes before anything made from what the fixture says.
   const g = sacnRdmProfile(f);
   if (g && g.profile) {
-    soApply(await soPost('fixtures/add', { name, profile: g.profile.name, universe, address: f.start, count: 1 }));
+    soApply(await soPatchAdd({ name, profile: g.profile.name, universe, address: f.start, count: 1, rdmKey }));
     return { status: 'patched', name, profile: g.profile.name, made: false, text: `Patched ${name} at universe ${universe}, address ${f.start} with the profile "${g.profile.name}", matched from its GDTF file by RDM model and ${g.by === 'personality' ? 'personality' : 'channel count'}.` };
   }
   // Named after the model and the personality, by number when the fixture gives it no name, so two modes never share a profile.
@@ -626,7 +665,7 @@ async function sacnPatchOne(f, universe, slotsUrl) {
       made = true;
     }
   }
-  soApply(await soPost('fixtures/add', { name, profile, universe, address: f.start, count: 1 }));
+  soApply(await soPatchAdd({ name, profile, universe, address: f.start, count: 1, rdmKey }));
   return { status: 'patched', name, profile, made, text: `Patched ${name} at universe ${universe}, address ${f.start} with ${how}.` };
 }
 
@@ -688,7 +727,8 @@ soEls.rawNone.addEventListener('click', () => { soSel.clear(); soSelLast = null;
 soEls.rawUniverse.addEventListener('input', () => { soSel.clear(); soSelLast = null; soEls.rawNote.textContent = ''; soRender(); });
 soEls.release.addEventListener('click', async () => {
   if (soEls.release.disabled) return;
-  try { soApply(await soPost('release', { universe: soRawU() })); soEls.rawNote.textContent = `› Universe ${soRawU()} is out of the output.`; }
+  const universe = soRawU();
+  try { soApply(await soPost('release', { universe })); soEls.rawNote.textContent = `› Universe ${universe} is out of the output.`; }
   catch (e) { soEls.rawNote.textContent = '› ' + e.message; }
 });
 

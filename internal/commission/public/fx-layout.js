@@ -93,11 +93,8 @@ function flApplyProfile(s, prof, keepOnly) {
 const flClean = s => { const { kept, fits, ...o } = s; return o; };
 
 function flNote(t) { flEls.note.textContent = '› ' + t; }
-async function flCall(url, method = 'GET', body) {
-  const r = await fetch(url, method === 'GET' ? undefined : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
-  return d;
+function flCall(url, method = 'GET', body) {
+  return operatorRequest(url, method === 'GET' ? undefined : body || {});
 }
 function flTake(d) {
   flLayouts = d.layouts || []; flPlaced = d.placed || {}; flCols = d.cols || 200; flRows = d.rows || 200;
@@ -122,8 +119,35 @@ async function flSave(layout, done) {
     if (done) flNote(done);
     flBusy = '';
     return true;
-  } catch (e) { flNote('Not saved: ' + e.message); flBusy = ''; return false; }
+  } catch (e) {
+    flBusy = '';
+    if (/another screen/.test(e.message)) return await flConflict(layout, e.message);
+    flNote('Not saved: ' + e.message);
+    return false;
+  }
   finally { renderFxLayout(true); }
+}
+
+// The layout changed on another screen: takes the layouts as they are now, so the next edit starts
+// from them, and offers to keep this edit as a layout of its own.
+async function flConflict(layout, why) {
+  flSel = [];
+  try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next edit is refused again, and reads them again */ }
+  renderFxLayout(true);
+  let name = (layout.name + ' copy').slice(0, 60);
+  for (;;) {
+    name = await operatorDialog(why + '. Enter a name to save your version as a separate layout, or Cancel to drop this change and use the layout from the other screen.', name);
+    if (!name || !name.trim()) { flNote('Your change was dropped. This is the layout from the other screen.'); return false; }
+    flBusy = 'Saving…';
+    try {
+      const d = await flCall('/api/fixture-layouts/save', 'POST', { name: name.trim(), squares: layout.squares });
+      flTake(d);
+      if (d.id) { flId = d.id; save('fxLayout.id', flId); }
+      flNote('Saved a separate copy.');
+      return true;
+    } catch (e) { why = 'Not saved: ' + e.message; }
+    finally { flBusy = ''; }
+  }
 }
 
 // ── The fixtures read (Fixtures › All nodes' own data) ──────────────────────
@@ -180,20 +204,54 @@ function flSquareState(s, byUid) {
 
 // ── Identify: one fixture at a time, sent one after another ─────────────────
 let flIdentQueue = Promise.resolve();
-function flIdent(x) {
-  const want = x ? { key: x.key, url: x.url, x } : null;
-  flIdentQueue = flIdentQueue.then(async () => {
+let flUnconfirmed = false;
+let flIntent = 0;
+const flLost = new Map();    // key → a fixture whose Identify off was never confirmed; the header offers to retry
+// Asks for off, twice if need be. A fixture that does not confirm goes on the lost list, so that
+// one that has dropped off the line does not hold up Identify on the rest.
+async function flIdentOff(was) {
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const d = await flCall(was.url, 'POST', {identify:false});
+      if (d.dryRun || !d.fixture || d.fixture.identify) throw Error('Off was not confirmed');
+      flReplace(was.x, d.fixture);
+      flLost.delete(was.key);
+      return;
+    } catch (e) { failure = e; }
+  }
+  flLost.set(was.key, was);
+  flNote('Identify off unconfirmed for ' + flName(was.x) + ': ' + failure.message);
+}
+// After a read: a fixture that now says it is not identifying needs no retry.
+function flLostRead() {
+  for (const x of flFixtures()) if (flLost.has(x.key) && x.f.identify === false) flLost.delete(x.key);
+  refreshIdentify();
+}
+function flIdent(x, retry) {
+  const intent = ++flIntent;
+  const want = x ? {key:x.key, url:x.url, x} : null;
+  flIdentQueue = flIdentQueue.catch(reportPageError).then(async () => {
+    if (intent !== flIntent) return;
     const was = flIdentOn;
-    if (was && (!want || was.key !== want.key)) {
+    if (was && (!want || was.key !== want.key || flUnconfirmed)) {
+      await flIdentOff(was);
       flIdentOn = null;
-      try { flReplace(was.x, (await flCall(was.url, 'POST', { identify: false })).fixture); } catch (e) { flNote(`Identify could not be turned off on ${flName(was.x)}: ${e.message}`); }
+      flUnconfirmed = false;
     }
-    if (want && (!was || was.key !== want.key)) {
-      try { const d = await flCall(want.url, 'POST', { identify: true }); if (!d.dryRun) { flReplace(want.x, d.fixture); flIdentOn = want; } }
-      catch (e) { flNote(`Identify not sent to ${flName(want.x)}: ${e.message}`); }
+    if (retry) for (const w of [...flLost.values()]) if (w !== was) await flIdentOff(w);
+    if (want && !flIdentOn && intent === flIntent) {
+      flIdentOn = want;
+      flUnconfirmed = true;
+      try {
+        const d = await flCall(want.url, 'POST', {identify:true});
+        if (d.dryRun) flIdentOn = null;
+        else { flReplace(want.x, d.fixture); flLost.delete(want.key); }
+        flUnconfirmed = false;
+      } catch (e) { flNote('Identify unconfirmed for ' + flName(want.x) + ': ' + e.message); }
     }
-    renderFxLayout();
-  });
+  }).finally(() => { renderFxLayout(); refreshIdentify(); });
+  return flIdentQueue;
 }
 
 // ── Placing ─────────────────────────────────────────────────────────────────
@@ -788,7 +846,10 @@ async function flFormGo() {
   }
   else if (f.kind === 'delete') {
     flBusy = 'Deleting…';
-    try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) { flNote('Not deleted: ' + e.message); }
+    try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id, revision: l.revision || 0 })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) {
+      flNote('Not deleted: ' + e.message);
+      if (/another screen/.test(e.message)) try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next change reads it again */ }
+    }
     flBusy = '';
   } else if (f.kind === 'grid') { const p = flGridPlan(l, f); if (p.bad) return; ok = await flSave({ ...l, squares: [...l.squares, ...p.squares.map(s => ({ ...s, label: '' }))] }, `Added ${p.squares.length} squares.`); }
   else if (f.kind === 'renumber') {
@@ -804,7 +865,7 @@ async function flFormGo() {
 // ── Taps, forms ─────────────────────────────────────────────────────────────
 flEls.body.addEventListener('click', ev => {
   const tab = ev.target.closest('[data-fl-layout]');
-  if (tab) { flId = tab.dataset.flLayout; save('fxLayout.id', flId); flSel = []; flSqPick = ''; flForm = null; renderFxLayout(true); return; }
+  if (tab) { flIdent(null); flPick = ''; flId = tab.dataset.flLayout; save('fxLayout.id', flId); flSel = []; flSqPick = ''; flForm = null; renderFxLayout(true); return; }
   const b = ev.target.closest('[data-fl-act]');
   if (b) {
     if (b.disabled) return;
@@ -816,7 +877,7 @@ flEls.body.addEventListener('click', ev => {
     else if (act === 'form-cancel') flForm = null;
     else if ((act === 'show-all' || act === 'show-none') && flForm && flForm.kind === 'show') flForm.picked = act === 'show-all' ? Object.fromEntries(flForm.show.layouts.map((_, i) => [i, true])) : {};
     else if (act === 'form-go') { flFormGo(); return; }
-    else if (act === 'edit') { flEdit = !flEdit; flSel = []; flForm = null; flSqPick = ''; if (flPick) { flPick = ''; flIdent(null); } }
+    else if (act === 'edit') { flEdit = !flEdit; flSel = []; flForm = null; flSqPick = ''; flPick = ''; flIdent(null); }
     else if (act === 'grid' || act === 'cells') {
       flForm = act === 'grid' ? { kind: 'grid', cols: 8, rows: 2, universe: flNext.universe, address: flNext.address, footprint: flNext.footprint, order: 'snake-rows', corner: 'tl', cw: 1, ch: 1, cellCorner: 'tl', profile: '' } : { kind: 'cells', cw: 4, ch: 2, cellCorner: 'tl', profile: '' };
       if (typeof sacnProfilesWanted === 'function') sacnProfilesWanted(() => renderFxLayout(true));
