@@ -6,6 +6,8 @@
 <title>Lighting Network Tools</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/operator.css">
+<link rel="stylesheet" href="/themes.css">
+<script src="/themes.js"></script>
 <script src="/layout.js"></script>
 </head>
 <body>
@@ -375,6 +377,16 @@
     <div id="lanBox" class="lan-box hidden">
       <div class="sidebar-header" title="Lets an iPad or another computer on the network open this tool, with the PIN">Remote access <button id="btnLan" class="btn btn-small" disabled title="Reading…">…</button></div>
       <div id="lanBody" class="lan-body"></div>
+    </div>
+    <div class="layout-box">
+      <div class="sidebar-header">
+        <label for="colourScheme">Colour scheme</label>
+        <select id="colourScheme">
+          <option>Original</option>
+          <option>Graphite</option>
+          <option>Daylight</option>
+        </select>
+      </div>
     </div>
     <!-- Each browser remembers its own choice (layout.js). -->
     <div class="layout-box">
