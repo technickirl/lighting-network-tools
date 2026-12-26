@@ -122,6 +122,11 @@ async function ruReadPort(n, p) {
   renderRdmUni();
   try { s.read = await ruCall(`${fxBase(n)}/rdm/${p.port}/fixtures`); }
   catch (e) { s.read = { error: e.message, fixtures: [] }; }
+  // Share the result object so subsequent RDM edits also update inventory and layout.
+  const inventory = fixtureNodes.find(d => d.id === n.id && d.ip === n.ip);
+  if (inventory && inventory.ports.some(port => port.port === p.port && port.source === p.source && port.universe === p.universe)) {
+    inventory.read[p.port] = s.read;
+  }
   s.busy = '';
   renderRdmUni();
 }

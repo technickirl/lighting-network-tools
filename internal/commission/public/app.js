@@ -486,11 +486,9 @@ function onConfigureClick(ev) {
 // no Apply and no Factory reset, so a running system cannot be re-addressed from
 // it by a stray click. A reload stays on the same view; a new tab starts on it
 // (Devices, All devices).
-// Four views. Devices and sACN have parts, each one of the older views; the page
-// remembers the part each was on.
-const VIEW_GROUPS = { devices: ['configure', 'address', 'groups'], node: ['node'], fixtures: ['fixtures', 'rdmuni', 'fxlayout'], sacn: ['sacn', 'sacnout'] };
+const VIEW_GROUPS = { overview:['overview'], devices:['configure','node','address','groups'], fixtures:['inventory','patch','fixtures','rdmuni','fxlayout'], monitor:['sacn'], control:['sacnout'] };
 const groupOf = v => Object.keys(VIEW_GROUPS).find(g => VIEW_GROUPS[g].includes(v)) || 'devices';
-let view = 'configure';
+let view = 'overview';
 let groupPart = {}; // group → the part it was last on
 try {
   const v = sessionStorage.getItem('commission.view');
@@ -498,6 +496,11 @@ try {
   groupPart = JSON.parse(sessionStorage.getItem('commission.parts') || '{}') || {};
 } catch {}
 function setView(v) {
+  if (['inventory','patch','fxlayout'].includes(view) && v !== view && typeof flIdent === 'function') flIdent(null);
+  if (v === 'node') $('opsExpand').textContent = (view === 'configure' || $('configureList').classList.contains('opsDock')) ? 'Expand inspector' : 'Show device list';
+  if (view === 'configure' && v === 'node') $('configureList').classList.add('opsDock');
+  if (v !== 'node') $('configureList').classList.remove('opsDock');
+  if (v === 'fxlayout' && view !== v && typeof soPoll === 'function') soPoll();
   view = v;
   groupPart[groupOf(v)] = v;
   try { sessionStorage.setItem('commission.view', v); sessionStorage.setItem('commission.parts', JSON.stringify(groupPart)); } catch {}
@@ -506,7 +509,8 @@ function currentView() { return state.configureUrl ? view : 'address'; }
 function renderView() {
   const v = currentView(), g = groupOf(v);
   viewEls.tabs.classList.toggle('hidden', !state.configureUrl);
-  viewEls.configure.classList.toggle('hidden', v !== 'configure');
+  viewEls.configure.classList.toggle('hidden', v !== 'configure' && !(v === 'node' && $('configureList').classList.contains('opsDock')));
+  if (typeof renderOperators === 'function') renderOperators(v);
   viewEls.node.classList.toggle('hidden', v !== 'node');
   if (typeof renderNode === 'function') renderNode();
   viewEls.address.classList.toggle('hidden', v !== 'address');
@@ -539,7 +543,11 @@ viewEls.tabs.addEventListener('click', ev => {
 
 function renderConfigureList() {
   viewEls.status.textContent = els.scanStatus.textContent;
-  const list = rows().sort((a, b) => (b.apiKind === 'luminode') - (a.apiKind === 'luminode')); // nodes first
+  const list = rows().filter(deviceMatches).sort((a, b) => (b.apiKind === 'luminode') - (a.apiKind === 'luminode')); // nodes first
+  if (!list.length && rows().length) {
+    viewEls.list.textContent = 'No matching devices. Clear the search or change the filter.';
+    return;
+  }
   if (!list.length) {
     viewEls.list.innerHTML = `<div class="empty-state">${state.scanning ? 'Scanning the network…' : 'No Luminex devices found yet. Click <strong>Scan</strong>.'}</div>`;
     return;
@@ -559,7 +567,7 @@ function renderConfigureList() {
       <div class="device-name"><b>${esc(d.name) || '(no name)'}</b> · <span class="mono">${esc(d.serial)}</span> · fw ${esc(d.firmware) || '?'}</div>
       <div class="device-ip">${esc(d.ip) || '?'}${d.prefix ? '/' + d.prefix : ''}</div>
       ${rowConfigure(d, it, 'btn-primary')}
-      ${window.PortTiles ? PortTiles.html(d) : ''}
+      ${window.PortTiles && !$('opsCompact').checked ? PortTiles.html(d) : ''}
       <div class="node-status">${note}</div>
     </div>`;
   }).join('') + `</div>`;

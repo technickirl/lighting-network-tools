@@ -10,7 +10,7 @@ const sacnEls = {
   banner: $('sacnBanner'), universes: $('sacnUniverses'), detail: $('sacnDetail'),
 };
 
-let sacnOn = false;
+let sacnOn = false, sacnRequestedUniverse = null;
 let sacnState = null;       // the last /api/sacn answer
 let sacnUniverse = null;    // the universe whose levels are shown
 let sacnSource = '';        // a source's CID, or '' for the merged result
@@ -27,7 +27,7 @@ function sacnShown(on) {
   sacnOn = on;
   sacnTimers.forEach(clearInterval);
   sacnTimers = [];
-  if (!on) return;
+  if (!on) { sacnRequestedUniverse = null; return; }
   sacnPollStatus();
   sacnTimers.push(setInterval(sacnPollStatus, 1000), setInterval(sacnPollLevels, 125));
 }
@@ -41,16 +41,28 @@ async function sacnPollStatus() {
     sacnState = { error: 'This page cannot reach the tool: ' + e.message, universes: [], discovered: [], interfaces: [], watch: '' };
   }
   sacnBusy.status = false;
+  if (sacnRequestedUniverse && !sacnState.error && sacnOn) {
+    const u = sacnRequestedUniverse;
+    sacnRequestedUniverse = null;
+    if (sacnState.universes.some(row => row.universe === u)) sacnSelect(u);
+    else {
+      const watch = sacnEls.watch.dataset.dirty ? sacnEls.watch.value : sacnState.watch;
+      sacnEls.watch.value = [watch,u].filter(Boolean).join(',');
+      sacnEls.watch.dataset.dirty = '1';
+      sacnEls.watch.focus();
+    }
+  }
   sacnRender();
 }
 
+let lastLevelResponse = 0;
 async function sacnPollLevels() {
   if (sacnBusy.levels || document.hidden || sacnUniverse == null) return;
   sacnBusy.levels = true;
   const u = sacnUniverse;
   try {
     const d = await fxCall(`/api/sacn/universe/${u}`);
-    if (u === sacnUniverse) { sacnLevels = d; sacnDrawLevels(); }
+    if (u === sacnUniverse) { lastLevelResponse = Date.now(); sacnLevels = d; sacnDrawLevels(); }
   } catch { /* the status poll shows what is wrong */ }
   sacnBusy.levels = false;
 }
@@ -74,6 +86,7 @@ function sacnSummary(u) {
   const live = u.sources.filter(s => s.live && !s.preview);
   const winners = live.filter(s => s.winning);
   if (u.joinError) return { cls: 'bad', text: esc(u.joinError) };
+  if (!live.length && u.sources.some(s => s.live && s.preview)) return {cls:'warn',text:'Preview only'};
   if (!live.length) return { cls: 'none', text: u.sources.length ? 'Source lost' : 'Nothing arriving' };
   if (winners.length > 1) return { cls: 'warn', text: `${winners.length} sources at priority ${winners[0].priority}: highest level wins` };
   const w = winners[0];
@@ -119,6 +132,7 @@ function sacnRender() {
 }
 
 function sacnSelect(u) {
+  lastLevelResponse = 0;
   sacnUniverse = u;
   sacnSource = '';
   sacnLevels = null;
@@ -145,7 +159,7 @@ function sacnDrawLevels() {
   const winners = d.sources.filter(s => s.winning);
   const btn = (cid, label, title) => `<button class="btn btn-small sacn-src${cid === sacnSource ? ' active' : ''}" data-cid="${esc(cid)}" title="${title}">${label}</button>`;
   const html = !d.sources.length ? '' :
-    btn('', 'On the wire', 'What a node would output: the highest priority, and the highest level where sources share it') +
+    btn('', 'Merged estimate', 'Estimated merge using universe priority only: the highest priority, and the highest level where sources share it') +
     d.sources.map(s => btn(s.cid, sacnSourceLine(s), `Only this source. Slots ${s.slots}, lost packets ${s.lost}, late packets ${s.outOfOrder}${s.perAddressPriority ? ', sends per-address priority' : ''}${s.sync ? ', synchronised on universe ' + s.sync : ''}. CID ${esc(s.cid)}`)).join('');
   const src = document.getElementById('sacnSources');
   if (src.dataset.html !== html) { src.innerHTML = html; src.dataset.html = html; }
@@ -155,7 +169,7 @@ function sacnDrawLevels() {
   else if (!d.sources.length) note = 'Nothing is arriving on this universe. Check that the source sends it as multicast (or unicast to this computer) and that this computer is on the same network or group.';
   else if (!winners.length) note = '<span class="fx-warn">No live source: these are the last levels heard.</span>';
   else if (winners.length > 1 && !shown) note = `<span class="fx-warn">${winners.length} sources share priority ${winners[0].priority}, so each channel takes the highest level of them.</span>`;
-  if (d.sources.some(s => s.perAddressPriority)) note += ' A source here sends per-address priority, which this view does not apply.';
+  if (d.sources.some(s => s.perAddressPriority)) note += ' <strong class="fx-warn">Per-address priority present. Estimated levels may differ from the receiver.</strong>';
   document.getElementById('sacnNote').innerHTML = note;
 
   const cells = grid.children;

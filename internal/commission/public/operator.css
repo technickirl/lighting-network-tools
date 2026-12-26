@@ -1,0 +1,61 @@
+/* Operator shell. Keep the original device and output panels usable on touch screens. */
+.shell { grid-template-rows: auto 1fr; }
+.shell > header { min-height: 48px; flex-wrap: wrap; padding-block: 6px; gap: 8px; z-index: 8; }
+#opsBar, .opsTools, .opsIssue { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+#opsBar { margin-left:auto; }
+#opsTX, .opsMetrics button, .opsChannels button, #opsTable button {
+  cursor:pointer; color:var(--text); background:var(--raised); border:1px solid var(--border2);
+  border-radius:5px; font:inherit;
+}
+#opsTX { padding:8px 12px; font:600 12px var(--mono); }
+#opsTX[data-status=live] { background:#8b1c25; color:white; }
+#opsTX[data-status=unknown], #opsTX[data-status=armed], #opsAge, .opsIssueText { color:#fbc779; }
+#opsTX[data-status=dry] { background:#54367b; color:white; }
+#opsIdentify { max-width: min(280px, 80vw); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.view-tabs, .step-head { flex-wrap:wrap; }
+.view-tab { min-height:44px; }
+.opsTools { margin-block:10px; }
+.opsTools h2 { font-size:20px; margin:0; }
+.opsTools input[type=search], .opsTools select { min-height:38px; max-width:100%; background:var(--bg); color:var(--text); padding:6px 10px; border:1px solid var(--border2); border-radius:5px; }
+.opsTools input[type=search] { flex:1 1 190px; min-width:0; }
+.opsMetrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:10px; margin:18px 0; }
+.opsMetrics button { text-align:left; padding:16px; color:var(--muted); background:var(--surface); }
+.opsMetrics strong { display:block; font:600 27px var(--mono); color:var(--text); margin-bottom:6px; }
+.opsMetrics button:hover, .opsChannels button:hover:enabled { border-color:var(--accent); }
+.opsIssue { justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); }
+.opsIssue:last-child { border:0; }
+.opsDock { max-height:26vh; overflow:auto; }
+.opsCompact .node-row { padding-block:4px; }
+.opsScroll { overflow:auto; max-height:58vh; }
+#opsTable table { width:100%; border-collapse:collapse; white-space:nowrap; }
+#opsTable th, #opsTable td { text-align:left; padding:8px; border-bottom:1px solid var(--border); }
+#opsTable th { position:sticky; top:0; background:var(--raised); }
+#opsTable button { padding:6px 10px; }
+#opsTable tbody tr { cursor:pointer; }
+#opsTable tbody tr:hover, #opsTable tr.picked { background:#17334a; }
+.opsChannels { display:grid; grid-template-columns:repeat(32, minmax(0,1fr)); gap:2px; max-height:42vh; overflow:auto; }
+.opsChannels button { padding:5px 0; font:11px var(--mono); border-radius:3px; }
+.opsChannels button:disabled { color:var(--muted); cursor:default; }
+.opsChannels .occupied { background:#194877; color:white; }
+.opsChannels .picked { background:#086247; color:white; }
+.opsChannels .conflict { background:#a62437; color:white; font-weight:bold; }
+#opsAge:not(:empty) { padding:10px; }
+#opsNote, #opsAlert { overflow-wrap:anywhere; }
+summary { cursor:pointer; }
+@media(max-width:1150px), (pointer:coarse) {
+  .opsChannels { grid-template-columns:repeat(16,minmax(0,1fr)); }
+  .opsChannels button, #opsTable button, #opsBar button { min-height:40px; }
+}
+@media(max-width:600px) {
+  .opsChannels { grid-template-columns:repeat(8,minmax(0,1fr)); }
+  #opsBar { width:100%; gap:5px; }
+  .shell .view-tab { padding-inline:4px; flex:1 1 auto; font-size:12px; }
+  .opsMetrics { grid-template-columns:1fr 1fr; }
+  .shell .wordmark { font-size:12px; letter-spacing:.04em; }
+}
+@media print { #opsBar, #opsAlert { display:none; } }
+
+#opsPrefs { margin-left:auto; align-self:center; }
+.shell.opsWide { grid-template-columns:minmax(0,1fr); }
+.shell.opsWide > aside { display:none; }
+.opsTools button:focus-visible, .opsChannels button:focus-visible, .opsMetrics button:focus-visible { outline:2px solid var(--accent); }

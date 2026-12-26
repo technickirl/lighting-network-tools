@@ -54,6 +54,10 @@ async function readAllFixtures() {
         } catch (e) {
           n.read[p.port] = { error: e.message, fixtures: [] };
         }
+        const other = ruNodes.find(o => o.id === n.id && o.ip === n.ip);
+        if (other && other.ports.some(q => q.port === p.port && q.source === p.source && q.universe === p.universe)) {
+          ruSlot(other,p).read = n.read[p.port];
+        }
         renderFixtures();
       }
     } catch (e) {
@@ -68,15 +72,11 @@ async function readAllFixtures() {
   const queue = [...fixtureNodes];
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => { while (queue.length) await one(queue.shift()); }));
   fixturesReading = false;
+  opsReadAt = Date.now();
   renderFixtures();
 }
 
-async function fxCall(url) {
-  const r = await fetch(url);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
-  return d;
-}
+function fxCall(url) { return operatorRequest(url); }
 
 function fxProblems(f, all) {
   const out = [];
@@ -128,7 +128,10 @@ async function fxPatchAll(universe) {
   const entry = fxByUniverse().find(([u]) => u === universe);
   if (!entry) return;
   const items = [...entry[1]].sort((a, b) => (a.f.start ?? 999) - (b.f.start ?? 999));
+  if (!confirm('Patch ' + items.length + ' discovered fixtures on U' + universe + '? Running output can send new levels immediately.')) return;
   fxPatching = universe;
+  try { soApply(await fxCall('/api/sacn/out')); }
+  catch (e) { fxPatching = 0; fxEls.note.textContent = e.message; renderFixtures(); return; }
   renderFixtures();
   let patched = 0, already = 0; const made = new Set(), not = [];
   for (let i = 0; i < items.length; i++) {
@@ -163,7 +166,7 @@ function fxRenderPatchAll() {
   fxEls.patchAll.innerHTML = `<span class="muted">Patch all on sACN control:</span> ` + groups.map(([u, items]) => {
     const ok = items.filter(x => !fxNoPatch(x.f, u)).length;
     const why = !can ? 'sACN control is not part of this tool' : fixturesReading ? 'Reading…' : fxPatching ? `Patching universe ${fxPatching}…` : !ok ? 'None of its fixtures has a DMX address' : '';
-    return `<button class="btn btn-small" data-patch-all="${u}" ${why ? `disabled title="${why}"` : `title="Add the ${ok} fixture${ok === 1 ? '' : 's'} read on universe ${u} to the sACN control patch, each at its own address. Fixtures already there are left alone, and a profile is only made when none fits. Sends nothing."`}>${fxPatching === u ? 'Patching…' : `Universe ${u} · ${items.length} fixture${items.length === 1 ? '' : 's'}`}</button>`;
+    return `<button class="btn btn-small" data-patch-all="${u}" ${why ? `disabled title="${why}"` : `title="Add the ${ok} fixture${ok === 1 ? '' : 's'} read on universe ${u} to the sACN control patch, each at its own address. Fixtures already there are left alone, and a profile is only made when none fits. Running output can send new levels immediately."`}>${fxPatching === u ? 'Patching…' : `Universe ${u} · ${items.length} fixture${items.length === 1 ? '' : 's'}`}</button>`;
   }).join(' ');
 }
 
@@ -184,12 +187,13 @@ function fxTable(fixtures, clashesOnly, n, p) {
       <td class="fx-num" data-l="Ch">${f.error && !f.footprint ? '—' : f.footprint}</td><td class="fx-pers">${pers}</td>
       <td class="fx-maker">${esc(f.manufacturer) || '—'}</td><td class="fx-model">${esc(f.model) || '—'}</td><td data-l="Label">${esc(f.label) || (f.error ? esc(f.uid) : '—')}</td>
       <td data-l="Software">${esc(f.software) || '—'}</td><td class="fx-num" data-l="Sensors">${f.error ? '—' : f.sensors}</td>
-      <td class="card-act"><button class="btn fx-patch" data-patch-uid="${esc(f.uid)}" data-patch-node="${n ? esc(n.id) : ''}" data-patch-port="${p0 ? p0.port : ''}" ${noPatch ? `disabled title="${noPatch}"` : `title="Add it to the sACN control patch at universe ${universe}, address ${f.start} (${f.footprint} channels). Sends nothing."`}>Patch</button></td></tr>` +
+      <td class="card-act"><button class="btn fx-patch" data-patch-uid="${esc(f.uid)}" data-patch-node="${n ? esc(n.id) : ''}" data-patch-port="${p0 ? p0.port : ''}" ${noPatch ? `disabled title="${noPatch}"` : `title="Add it to the sACN control patch at universe ${universe}, address ${f.start} (${f.footprint} channels). Running output can send new levels immediately."`}>Patch</button></td></tr>` +
       (p.length ? `<tr class="${cls} fx-why-row"><td></td><td colspan="8" class="fx-why">${esc(p.join('. '))}</td></tr>` : '');
   }).join('') + '</tbody></table>';
 }
 
 function renderFixtures() {
+  if (typeof renderOperators === 'function' && state) renderOperators(currentView());
   if (!fxEls.view || fxEls.view.classList.contains('hidden')) return;
   const nodes = fixtureNodeList();
   fxEls.read.disabled = fixturesReading || !nodes.length;
@@ -273,6 +277,7 @@ fxEls.body.addEventListener('click', async ev => {
   const port = n && n.ports.find(x => String(x.port) === b.dataset.patchPort);
   const f = n && port && n.read[port.port] && n.read[port.port].fixtures.find(x => x.uid === b.dataset.patchUid);
   if (!f) return;
+  if (!confirm('Patch ' + (f.label || f.uid) + ' at U' + fxSacnUniverse(port) + '.' + f.start + '? Running output can send new levels immediately.')) return;
   try { fxEls.note.textContent = '› ' + (await sacnPatchOne(f, fxSacnUniverse(port), `${fxBase(n)}/rdm/${port.port}/fixture/${encodeURIComponent(f.uid)}/slots`)).text; }
   catch (e) { fxEls.note.textContent = '› Not patched: ' + e.message; }
 });

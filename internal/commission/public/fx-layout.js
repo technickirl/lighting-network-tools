@@ -93,11 +93,8 @@ function flApplyProfile(s, prof, keepOnly) {
 const flClean = s => { const { kept, fits, ...o } = s; return o; };
 
 function flNote(t) { flEls.note.textContent = '› ' + t; }
-async function flCall(url, method = 'GET', body) {
-  const r = await fetch(url, method === 'GET' ? undefined : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
-  return d;
+function flCall(url, method = 'GET', body) {
+  return operatorRequest(url, method === 'GET' ? undefined : body || {});
 }
 function flTake(d) {
   flLayouts = d.layouts || []; flPlaced = d.placed || {}; flCols = d.cols || 200; flRows = d.rows || 200;
@@ -122,7 +119,15 @@ async function flSave(layout, done) {
     if (done) flNote(done);
     flBusy = '';
     return true;
-  } catch (e) { flNote('Not saved: ' + e.message); flBusy = ''; return false; }
+  } catch (e) {
+    flBusy = '';
+    if (/another screen/.test(e.message)) {
+      const name = prompt(e.message + ' Enter a new name to save your edits as a copy, or Cancel to keep your draft.', layout.name + ' copy');
+      if (name && name.trim() && name.trim() !== layout.name) return flSave({name: name.trim(), squares: layout.squares}, 'Saved a separate copy.');
+    }
+    flNote('Not saved: ' + e.message);
+    return false;
+  }
   finally { renderFxLayout(true); }
 }
 
@@ -180,20 +185,44 @@ function flSquareState(s, byUid) {
 
 // ── Identify: one fixture at a time, sent one after another ─────────────────
 let flIdentQueue = Promise.resolve();
+let flUnconfirmed = false;
+let flIntent = 0;
 function flIdent(x) {
-  const want = x ? { key: x.key, url: x.url, x } : null;
-  flIdentQueue = flIdentQueue.then(async () => {
+  const intent = ++flIntent;
+  const want = x ? {key:x.key, url:x.url, x} : null;
+  flIdentQueue = flIdentQueue.catch(reportPageError).then(async () => {
+    if (intent !== flIntent) return;
     const was = flIdentOn;
-    if (was && (!want || was.key !== want.key)) {
-      flIdentOn = null;
-      try { flReplace(was.x, (await flCall(was.url, 'POST', { identify: false })).fixture); } catch (e) { flNote(`Identify could not be turned off on ${flName(was.x)}: ${e.message}`); }
+    if (was && (!want || was.key !== want.key || flUnconfirmed)) {
+      let failure;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const d = await flCall(was.url, 'POST', {identify:false});
+          if (d.dryRun || !d.fixture || d.fixture.identify) throw Error('Off was not confirmed');
+          flReplace(was.x, d.fixture);
+          flIdentOn = null;
+          flUnconfirmed = false;
+          break;
+        } catch (e) { failure = e; }
+      }
+      if (flIdentOn) {
+        flUnconfirmed = true;
+        flNote('Identify off unconfirmed for ' + flName(was.x) + ': ' + failure.message);
+        return;
+      }
     }
-    if (want && (!was || was.key !== want.key)) {
-      try { const d = await flCall(want.url, 'POST', { identify: true }); if (!d.dryRun) { flReplace(want.x, d.fixture); flIdentOn = want; } }
-      catch (e) { flNote(`Identify not sent to ${flName(want.x)}: ${e.message}`); }
+    if (want && !flIdentOn && intent === flIntent) {
+      flIdentOn = want;
+      flUnconfirmed = true;
+      try {
+        const d = await flCall(want.url, 'POST', {identify:true});
+        if (d.dryRun) flIdentOn = null;
+        else flReplace(want.x, d.fixture);
+        flUnconfirmed = false;
+      } catch (e) { flNote('Identify unconfirmed for ' + flName(want.x) + ': ' + e.message); }
     }
-    renderFxLayout();
-  });
+  }).finally(() => { renderFxLayout(); refreshIdentify(); });
+  return flIdentQueue;
 }
 
 // ── Placing ─────────────────────────────────────────────────────────────────
@@ -788,7 +817,7 @@ async function flFormGo() {
   }
   else if (f.kind === 'delete') {
     flBusy = 'Deleting…';
-    try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) { flNote('Not deleted: ' + e.message); }
+    try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id, revision: l.revision || 0 })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) { flNote('Not deleted: ' + e.message); }
     flBusy = '';
   } else if (f.kind === 'grid') { const p = flGridPlan(l, f); if (p.bad) return; ok = await flSave({ ...l, squares: [...l.squares, ...p.squares.map(s => ({ ...s, label: '' }))] }, `Added ${p.squares.length} squares.`); }
   else if (f.kind === 'renumber') {
@@ -804,7 +833,7 @@ async function flFormGo() {
 // ── Taps, forms ─────────────────────────────────────────────────────────────
 flEls.body.addEventListener('click', ev => {
   const tab = ev.target.closest('[data-fl-layout]');
-  if (tab) { flId = tab.dataset.flLayout; save('fxLayout.id', flId); flSel = []; flSqPick = ''; flForm = null; renderFxLayout(true); return; }
+  if (tab) { flIdent(null); flPick = ''; flId = tab.dataset.flLayout; save('fxLayout.id', flId); flSel = []; flSqPick = ''; flForm = null; renderFxLayout(true); return; }
   const b = ev.target.closest('[data-fl-act]');
   if (b) {
     if (b.disabled) return;
@@ -816,7 +845,7 @@ flEls.body.addEventListener('click', ev => {
     else if (act === 'form-cancel') flForm = null;
     else if ((act === 'show-all' || act === 'show-none') && flForm && flForm.kind === 'show') flForm.picked = act === 'show-all' ? Object.fromEntries(flForm.show.layouts.map((_, i) => [i, true])) : {};
     else if (act === 'form-go') { flFormGo(); return; }
-    else if (act === 'edit') { flEdit = !flEdit; flSel = []; flForm = null; flSqPick = ''; if (flPick) { flPick = ''; flIdent(null); } }
+    else if (act === 'edit') { flEdit = !flEdit; flSel = []; flForm = null; flSqPick = ''; flPick = ''; flIdent(null); }
     else if (act === 'grid' || act === 'cells') {
       flForm = act === 'grid' ? { kind: 'grid', cols: 8, rows: 2, universe: flNext.universe, address: flNext.address, footprint: flNext.footprint, order: 'snake-rows', corner: 'tl', cw: 1, ch: 1, cellCorner: 'tl', profile: '' } : { kind: 'cells', cw: 4, ch: 2, cellCorner: 'tl', profile: '' };
       if (typeof sacnProfilesWanted === 'function') sacnProfilesWanted(() => renderFxLayout(true));
