@@ -49,3 +49,34 @@ function rigInventory(nodes) {
   records.sort((a,b) => a.u-b.u || a.f.start-b.f.start);
   return {records,slots};
 }
+
+// WKWebView does not provide browser prompts in the tablet shell.
+// Keep Cancel as the default on escape, dismissal and unsupported browsers.
+function operatorDialog(message, initial) {
+  const dialog = document.createElement('dialog');
+  if (!dialog.showModal) return Promise.resolve(null);
+  dialog.className = 'operator-dialog';
+  dialog.setAttribute('aria-labelledby', 'operator-question');
+  dialog.innerHTML = '<form method="dialog"><p id="operator-question"></p>' +
+    '<input aria-label="New layout name" maxlength="60">' +
+    '<div class="modal-actions"><button class="btn" type="button">Cancel</button>' +
+    '<button class="btn btn-primary" value="accept">Continue</button></div></form>';
+  const input = dialog.querySelector('input');
+  dialog.querySelector('p').textContent = message;
+  const edit = initial !== undefined;
+  input.hidden = !edit;
+  input.disabled = !edit;
+  input.required = edit;
+  input.value = initial || '';
+  dialog.querySelector('button').onclick = () => dialog.close();
+  if (edit) dialog.querySelector('.btn-primary').textContent = 'Save copy';
+  document.body.appendChild(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'accept' ? (edit ? input.value : true) : null);
+    }, {once:true});
+    dialog.showModal();
+    if (edit) input.select();
+  });
+}

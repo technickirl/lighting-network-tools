@@ -122,7 +122,7 @@ async function flSave(layout, done) {
   } catch (e) {
     flBusy = '';
     if (/another screen/.test(e.message)) {
-      const name = prompt(e.message + ' Enter a new name to save your edits as a copy, or Cancel to keep your draft.', layout.name + ' copy');
+      const name = await operatorDialog(e.message + ' Enter a new name to save your edits as a copy, or Cancel to keep your draft.', layout.name + ' copy');
       if (name && name.trim() && name.trim() !== layout.name) return flSave({name: name.trim(), squares: layout.squares}, 'Saved a separate copy.');
     }
     flNote('Not saved: ' + e.message);

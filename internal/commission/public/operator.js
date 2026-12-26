@@ -197,7 +197,7 @@ $('opsInventory').addEventListener('click', async ev => {
     case 'opsRDM': {
       const u = ruUniverse(x.n,x.p);
       if (!u || ruBusy() || fixturesReading) return;
-      if (ruBatch && !confirm('Discard the unfinished RDM selection and open this fixture?')) return;
+      if (ruBatch && !await operatorDialog('Discard the unfinished RDM selection and open this fixture?')) return;
       ruDropFixtureState();
       ruBatch = null;
       ruNodes = fixtureNodes.map(n => ({...n}));
@@ -225,7 +225,7 @@ $('opsInventory').addEventListener('click', async ev => {
       opsGo('sacnout');
       return;
     case 'opsPatchOne':
-      if (!confirm('Patch ' + flName(x) + ' at U' + x.u + '.' + x.f.start + '? Running output can send new levels immediately.')) return;
+      if (!await operatorDialog('Patch ' + flName(x) + ' at U' + x.u + '.' + x.f.start + '? Running output can send new levels immediately.')) return;
       try {
         $('opsNote').textContent = (await sacnPatchOne(x.f,x.u,x.url + '/slots')).text;
       } catch (e) { $('opsNote').textContent = e.message; }

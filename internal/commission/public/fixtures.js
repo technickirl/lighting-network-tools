@@ -128,7 +128,7 @@ async function fxPatchAll(universe) {
   const entry = fxByUniverse().find(([u]) => u === universe);
   if (!entry) return;
   const items = [...entry[1]].sort((a, b) => (a.f.start ?? 999) - (b.f.start ?? 999));
-  if (!confirm('Patch ' + items.length + ' discovered fixtures on U' + universe + '? Running output can send new levels immediately.')) return;
+  if (!await operatorDialog('Patch ' + items.length + ' discovered fixtures on U' + universe + '? Running output can send new levels immediately.')) return;
   fxPatching = universe;
   try { soApply(await fxCall('/api/sacn/out')); }
   catch (e) { fxPatching = 0; fxEls.note.textContent = e.message; renderFixtures(); return; }
@@ -277,7 +277,7 @@ fxEls.body.addEventListener('click', async ev => {
   const port = n && n.ports.find(x => String(x.port) === b.dataset.patchPort);
   const f = n && port && n.read[port.port] && n.read[port.port].fixtures.find(x => x.uid === b.dataset.patchUid);
   if (!f) return;
-  if (!confirm('Patch ' + (f.label || f.uid) + ' at U' + fxSacnUniverse(port) + '.' + f.start + '? Running output can send new levels immediately.')) return;
+  if (!await operatorDialog('Patch ' + (f.label || f.uid) + ' at U' + fxSacnUniverse(port) + '.' + f.start + '? Running output can send new levels immediately.')) return;
   try { fxEls.note.textContent = '› ' + (await sacnPatchOne(f, fxSacnUniverse(port), `${fxBase(n)}/rdm/${port.port}/fixture/${encodeURIComponent(f.uid)}/slots`)).text; }
   catch (e) { fxEls.note.textContent = '› Not patched: ' + e.message; }
 });
