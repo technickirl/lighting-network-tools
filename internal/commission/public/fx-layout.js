@@ -96,9 +96,17 @@ function flNote(t) { flEls.note.textContent = '› ' + t; }
 function flCall(url, method = 'GET', body) {
   return operatorRequest(url, method === 'GET' ? undefined : body || {});
 }
+// A form always belongs to the drawing it was opened on. Never carry it
+// across a conflict reload or an automatic switch to another drawing.
+function flResetEdit() {
+  flForm = null;
+  flSel = [];
+  flSqPick = '';
+  flPick = '';
+}
 function flTake(d) {
   flLayouts = d.layouts || []; flPlaced = d.placed || {}; flCols = d.cols || 200; flRows = d.rows || 200;
-  if (!flLayouts.some(l => l.id === flId)) { flId = flLayouts.length ? flLayouts[0].id : ''; save('fxLayout.id', flId); }
+  if (!flLayouts.some(l => l.id === flId)) { flResetEdit(); flId = flLayouts.length ? flLayouts[0].id : ''; save('fxLayout.id', flId); }
 }
 async function flFetch() {
   if (flLoading) return;
@@ -131,7 +139,7 @@ async function flSave(layout, done) {
 // The layout changed on another screen: takes the layouts as they are now, so the next edit starts
 // from them, and offers to keep this edit as a layout of its own.
 async function flConflict(layout, why) {
-  flSel = [];
+  flResetEdit();
   try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next edit is refused again, and reads them again */ }
   renderFxLayout(true);
   let name = (layout.name + ' copy').slice(0, 60);
@@ -848,7 +856,10 @@ async function flFormGo() {
     flBusy = 'Deleting…';
     try { flTake(await flCall('/api/fixture-layouts/delete', 'POST', { id: l.id, revision: l.revision || 0 })); flNote(`Deleted the layout “${l.name}”.`); ok = true; flEdit = false; } catch (e) {
       flNote('Not deleted: ' + e.message);
-      if (/another screen/.test(e.message)) try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next change reads it again */ }
+      if (/another screen/.test(e.message)) {
+        flResetEdit();
+        try { flTake(await flCall('/api/fixture-layouts')); } catch { /* the next change reads it again */ }
+      }
     }
     flBusy = '';
   } else if (f.kind === 'grid') { const p = flGridPlan(l, f); if (p.bad) return; ok = await flSave({ ...l, squares: [...l.squares, ...p.squares.map(s => ({ ...s, label: '' }))] }, `Added ${p.squares.length} squares.`); }

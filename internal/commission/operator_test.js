@@ -82,10 +82,16 @@ run(`
 
   // A refused level shows until one is taken; levels dropped by Stop are no error.
   await run('operatorRequest=async()=>{throw Error("no")};soError="";soSet(7,[[1,1]]);soFlush();soWrites');
-  assert.match(run('soError'),/Could not set levels/);
+  assert.match(run('soLevelErrors.get(7)'),/Could not set levels on universe 7/);
+  // A successful write in the same flush cannot acknowledge the failed universe.
+  await run('operatorRequest=async(url,b)=>{if(b.universe===7)throw Error("refused");return {}};soSet(7,[[1,3]]);soSet(8,[[1,4]]);soFlush();soWrites');
+  assert.match(run('soLevelErrors.get(7)'),/refused/);
+  assert.equal(run('soLevelErrors.has(8)'),false);
   await run('operatorRequest=async()=>({});soSet(7,[[1,2]]);soFlush();soWrites');
+  assert.equal(run('soLevelErrors.size'),0);
   assert.equal(run('soError'),'');
   await run('soSet(7,[[1,3]]);soFlush();soPost("stop").then(()=>soWrites)');
+  assert.equal(run('soLevelErrors.size'),0);
   assert.equal(run('soError'),'');
 
   // Off Control, a refused patch says where the override is.
@@ -103,6 +109,24 @@ run(`
   assert.equal(run('flLayouts[1].squares.length'),1);
   assert.equal(await run("flId='L1';flSave({...flLayouts[0],revision:1})"),false);
   assert.equal(run('flLayouts[0].revision'),2);
+
+  // A stale form cannot submit against the fallback layout after cancellation.
+  for (const kind of ['rename','delete']) {
+    requests.length=0;
+    await run(`flLayouts=[{id:'A',name:'Front',revision:1,squares:[]}];flId='A';
+      flForm={kind:'${kind}',name:'Revised front'};flSel=['1,1'];flSqPick='1.1';flPick='fixture';
+      operatorDialog=async()=>null;
+      flCall=async(url,m,b)=>{
+        if(b){requests.push(b.id);throw Error('deleted on another screen')}
+        return {layouts:[{id:'B',name:'Back',revision:2,squares:[]}]};
+      };
+      flFormGo()`);
+    assert.equal(run('flId'),'B');
+    assert.equal(run('flForm'),null);
+    assert.ok(run('!flSel.length && !flSqPick && !flPick'));
+    await run('flFormGo()');
+    assert.deepEqual(requests,['A']);
+  }
 
   // Opening a fixture from the inventory keeps RDM state this page changed since the inventory was read.
   await run(`renderRdmUni=()=>{};
